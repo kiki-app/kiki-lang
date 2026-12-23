@@ -50,6 +50,7 @@
 > type-of (people |> chart.bar x = Name y = Age title = "Age by person" caption = "Ages by person") => :chart
 > type-of (people |> chart.bar x = Name y = Age color = Name legend = false) => :chart
 > type-of (people |> chart.bar x = Name y = Age color = Name stack = true)   => :chart
+> type-of (matrix |> chart.area x = Product y = Revenue color = Region stack = true) => :chart
 > type-of (people |> chart.bar x = Age y = Name orient = "horizontal")       => :chart
 > type-of (people |> chart.point x = Age y = Age x-min = 0 x-max = 100 opacity = 0.35) => :chart
 > type-of (people |> chart.bar x = Name y = Age y-min = -10 y-max = 100) => :chart

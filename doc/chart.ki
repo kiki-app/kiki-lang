@@ -66,7 +66,7 @@ Use bars for categories, lines or areas for trends, and points for scatter plots
 
 ### Area
 
-`chart.area` draws a filled line series; set `opacity` to keep the fill light.
+`chart.area` draws a filled line series; set `opacity` to keep the fill light, or add `color` and `stack = true` for a stacked area chart.
 
 > by-month |> chart.area x = Month y = Revenue opacity = 0.35
 

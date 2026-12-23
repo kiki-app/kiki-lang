@@ -136,7 +136,15 @@ const OptionInfo = struct {
     min: i64 = 0,
     max: i64 = 0,
     choices: []const []const u8 = &.{},
-    mark: ?sym.Symbol = null,
+    marks: []const sym.Symbol = &.{},
+
+    fn allowsMark(self: OptionInfo, mark: sym.Symbol) bool {
+        if (self.marks.len == 0) return true;
+        for (self.marks) |allowed| {
+            if (allowed == mark) return true;
+        }
+        return false;
+    }
 };
 
 const chart_options = [_]OptionInfo{
@@ -155,12 +163,12 @@ const chart_options = [_]OptionInfo{
 };
 
 const layer_options = [_]OptionInfo{
-    .{ .name = "stack", .kind = .boolean, .mark = .bar },
-    .{ .name = "orient", .kind = .one_of, .choices = &.{ "vertical", "horizontal" }, .mark = .bar },
-    .{ .name = "bins", .kind = .int_range, .min = 1, .max = 100, .mark = .histogram },
-    .{ .name = "bandwidth", .kind = .positive_number, .mark = .density },
+    .{ .name = "stack", .kind = .boolean, .marks = &.{ .bar, .area } },
+    .{ .name = "orient", .kind = .one_of, .choices = &.{ "vertical", "horizontal" }, .marks = &.{.bar} },
+    .{ .name = "bins", .kind = .int_range, .min = 1, .max = 100, .marks = &.{.histogram} },
+    .{ .name = "bandwidth", .kind = .positive_number, .marks = &.{.density} },
     .{ .name = "opacity", .kind = .unit_number },
-    .{ .name = "label", .kind = .text, .mark = .rule },
+    .{ .name = "label", .kind = .text, .marks = &.{.rule} },
 };
 
 fn optionIndex(name: []const u8) ?usize {
@@ -199,7 +207,7 @@ pub fn isChartOption(name: []const u8) bool {
 
 pub fn isLayerOption(mark: ?sym.Symbol, name: []const u8) bool {
     const info = layerOptionInfo(name) orelse return false;
-    return info.mark == null or mark == null or info.mark.? == mark.?;
+    return mark == null or info.allowsMark(mark.?);
 }
 
 pub fn isChartVerb(verb: sym.Symbol) bool {
@@ -480,11 +488,9 @@ fn validateChartLayer(
             }
         }
         if (layerOptionInfo(name)) |opt| {
-            if (opt.mark) |required_mark| {
-                if (mark != required_mark) {
-                    try b.addDiagnostic(.chart_unknown_channel, origin);
-                    return null;
-                }
+            if (!opt.allowsMark(mark)) {
+                try b.addDiagnostic(.chart_unknown_channel, origin);
+                return null;
             }
             // Bar `orient` was already validated in the pre-scan above.
             if (!(mark == .bar and std.mem.eql(u8, name, "orient"))) {
@@ -1166,7 +1172,7 @@ fn writeChartLayer(
         } else if (mark == .rule and (std.mem.eql(u8, channel, "x") or std.mem.eql(u8, channel, "y")) and value_node.tag == .literal) {
             try writeNumericLiteral(l, writer, value_node);
         } else if (layerOptionInfo(channel)) |opt| {
-            if ((opt.mark == null or opt.mark.? == mark) and (opt.kind == .text or value_node.tag == .literal)) {
+            if (opt.allowsMark(mark) and (opt.kind == .text or value_node.tag == .literal)) {
                 try writeOptionValue(l, sink, opt.kind, value);
             } else {
                 try writer.writeAll("null");
