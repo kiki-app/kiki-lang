@@ -1,0 +1,109 @@
+> set {view = 'app cell = 'both}
+
+# Markup
+
+A Kiki document uses Markdown-like prose with inline code and styling functions.
+
+## Structure
+
+Start a line with `#`, `##`, or `###` for a heading. Use `-` for bullet lists and `+` for ordered lists.
+
+- First item
+- Second item
+  - Nested by two spaces
+
++ First step
++ Second step
+
+## Inline style
+
+Style text by calling a style function on `~ prose` (or on a plain `"string"`):
+
+- `\\(bold ~ important)` renders as \(bold ~ important)
+- `\\(italic ~ emphasis)` renders as \(italic ~ emphasis)
+- `\\(dim ~ secondary)` renders as \(dim ~ secondary)
+- `\\(underline ~ underlined)` renders as \(underline ~ underlined)
+- `\\(strikethrough ~ removed)` renders as \(strikethrough ~ removed)
+- `\\(backtick ~ sum Age)` renders as \(backtick ~ sum Age) (or wrap text in backticks, like `sum Age`)
+- `\\(callout ~ Note)` renders as \(callout ~ Note)
+
+Links, inline checkboxes, and images use the same syntax:
+
+- `\\(link "https://kikiai.app" ~ Kiki)` renders as \(link "https://kikiai.app" ~ Kiki)
+- `\\(toggle false) Ship release notes` renders as \(toggle false) Ship release notes (toggling edits the `.ki` source directly; see `doc/ui.ki`)
+- `\\(image (:url "try/data/logo.svg") ~ Kiki logo)` renders as \(image (:url "try/data/logo.svg") ~ Kiki logo)
+
+Styles nest and compose with `.`:
+
+- `\\(bold ~ Ship \\(italic ~ v1.2) today)` renders as \(bold ~ Ship \(italic ~ v1.2) today)
+- `\\((bold . underline) ~ Required)` renders as \((bold . underline) ~ Required)
+
+## Block style
+
+A `~` at the end of a line takes the indented lines below as its body, preserving line breaks and blank lines:
+
+> bold ~
+  First line in bold
+  Second line in bold
+
+> callout ~
+  Heads up: changes save automatically.
+
+> image (:url "try/data/logo.svg") ~ Kiki logo
+
+## Source code
+
+Use `code` with a language name and `~~` for a verbatim syntax-highlighted block:
+
+> code "python" ~~
+  import os
+  print(os.name)
+
+Supported languages are `kiki`, `markdown`, `sql`, `zig`, `c`, `cpp`, `rust`, `go`, `java`, `csharp`, `swift`, `dart`, `javascript`, `typescript`, `python`, `ruby`, `lua`, and `bash`. Other names render as plain text.
+
+## Reusable prose
+
+`~ text` evaluates to a `:view` value, so you can name it, pass it to functions, and splice it into other prose with `\\(name)`:
+
+> name = "Alice"
+> greeting = ~ Hi, \(name)!
+> bold greeting
+
+Functions that return a `~` block act as templates:
+
+> closing = ~
+  Thank you,
+  The team
+
+> welcome = fn who -> ~
+  Dear \(who),
+
+  Welcome aboard.
+
+  \(closing)
+
+> welcome name
+
+`rich-text` turns a prose block into an editable writing box whose text stays bound to its name for splicing into letters, previews, or emails. It remains editable in App mode for anyone with permission to use the page (read-only viewers cannot type in it); see `doc/ui.ki` for session-only `state` inputs.
+
+> with cell = 'result
+  code "kiki" ~~
+    > message = rich-text ~
+      The school is \(bold ~ closed) on Friday.
+
+## Threads
+
+A thread is a conversation stored directly in the document. Each message starts with `[Name timestamp]` followed by ordinary prose, live values, or code cells. A thread followed by other content closes with `[end]`.
+
+[Alice White 2026-10-09T14:02:11]
+Which total should the invoice show?
+
+[Bob Lee 2026-10-09T14:05:40]
+The one with tax: \(100 * 1.08).
+[end]
+
+Consecutive messages by the same author omit the repeated name. Timestamps are stored in UTC and displayed in the reader's time zone.
+
+## Where next
+
+- `doc/table.ki` — tables, column formats, keys, and views

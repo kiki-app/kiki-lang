@@ -1,0 +1,246 @@
+# Presentation
+
+Formats, styles, choices, labels, and view faces attach presentation metadata without changing logical values, equality, sorting, or `show`.
+
+## Decorated headers
+
+> flags = |Name (Selected |> plain) (Note |> plain)| Alpha true ready
+> type-of flags    => :|Name = string Selected = bool Note = string|
+> flags.Selected.0 => true
+> show flags       => "|Name Selected Note| Alpha true ready"
+
+> percent1 = format.percent 1
+> ratio-slider = slider 0 1 0.01
+> percent-slider = percent1 |> ratio-slider
+> type-of percent1       => :(face decimal)
+> type-of ratio-slider   => :(face num)
+> type-of percent-slider => :(face decimal)
+> type-of plain          => :(face a)
+> apply-face = fn :(face a) f x -> x |> f
+> show (~ \(apply-face percent1 0.25)) => "25.0%"
+> goals = |(Ratio |> percent1 |> ratio-slider) (Backup |> percent-slider)| 0.625 0.5
+> type-of goals                                                    => :|Ratio = decimal Backup = decimal|
+> goals.Ratio.0                                                    => 0.625
+> show goals                                                       => "|Ratio Backup| 0.625 0.5"
+> type-of (|(Ratio |> format.percent 1 |> slider 0 1 0.01)| 0.625) => :|Ratio = decimal|
+
+> friendly-date = format.date "MMM d, yyyy"
+> schedule = |(:date? Due |> friendly-date |> date-picker)| _ 2026-08-14
+> type-of schedule => :|Due = date?|
+> show schedule    => "|Due| _ 2026-08-14"
+
+> clock = format.time "h:mm a"
+> friendly-ts = format.timestamp "MMM d, HH:mm"
+> log = |(:time Start |> clock) (:timestamp Seen |> friendly-ts)| 09:30 2026-08-02T14:03:00
+> type-of log => :|Start = time Seen = timestamp|
+> show log    => "|Start Seen| 09:30:00 2026-08-02T14:03:00"
+
+Date and time format patterns reject fields from the wrong temporal kind.
+
+> 2026-08-14 |> format.date "yyyy-mm" => error presentation_parameter_invalid
+> 09:30 |> format.time "HH:mm yyyy"   => error presentation_parameter_invalid
+
+> checklist = |Name (Done |> format.check)| Alpha true Beta false
+> type-of checklist => :|Name = string Done = bool|
+> show checklist    => "|Name Done| Alpha true Beta false"
+
+> assets = |Name (Bytes |> format.size)| doc 1250 image 1250000
+> type-of assets => :|Name = string Bytes = int|
+> assets.Bytes.0 => 1250
+
+> shift-days = |(Day |> format.weekday) Hours| 6 4 0 8 2 6
+> type-of shift-days                                 => :|Day = int Hours = int|
+> (shift-days |> sort Day).Day                       => [0 2 6]
+> show (~ \((date.weekday 2025-06-18) |> format.weekday)) => "Wed"
+> show (~ \(date.sun |> format.weekday))                  => "Sun"
+
+Money and percent decorators default whole-number columns to decimal so currency and ratio columns accept decimal edits without an explicit `:decimal`.
+
+> grouped = format.number 1 2
+> usd = format.money "USD"
+> abbreviated = format.compact 1
+> compact-usd = usd |> format.compact 1
+> type-of compact-usd => :(face decimal)
+> show (~ \(1250000 |> compact-usd))                                    => "$1.3M"
+> show (~ \(-450000 |> format.compact 1 |> usd))                        => "-$450K"
+> show (~ \(950 |> compact-usd))                                        => "$950"
+> show (~ \(1250000 |> format.signed-number 0 1 |> format.compact 1))   => "+1.3M"
+> show (~ \(1250000 |> format.compact 1 |> format.signed-number 0 1))   => "+1.3M"
+> usd |> format.percent 1 => error presentation_conflict
+> usd |> format.money "EUR" => error presentation_conflict
+> usd |> format.compact 1 |> format.compact 2 => error presentation_conflict
+> format.percent 1 |> format.compact 1 => error presentation_conflict
+> metrics = |(Count |> grouped) (Revenue |> usd) (Audience |> abbreviated)| 1200 1234.5 1250000
+> type-of metrics => :|Count = int Revenue = decimal Audience = int|
+> show metrics    => "|Count Revenue Audience| 1200 1234.5 1250000"
+
+> whole-money = |Item  (Price |> usd)  (Share |> format.percent 0)|
+                 A     12              1
+                 B     20              _
+> type-of whole-money                => :|Item = string Price = decimal Share = decimal?|
+> whole-money |> aggregate sum Price => 32
+
+> maybe-ints = |N| 10 _
+> type-of (maybe-ints |> select (N |> usd))                => :|N = decimal?|
+> type-of (maybe-ints |> select (N |> format.money "USD")) => :|N = decimal?|
+> (maybe-ints |> select (N |> usd)).N.0 or-else 0          => 10
+
+A concrete header decorator guards against a bad first row and types an empty table directly.
+
+> guarded-dates = |Event  (Day |> friendly-date)|
+                   Bad    "oops"
+                   Good   2026-08-14
+> guarded-dates |> aggregate count => 1
+> type-of guarded-dates            => :|Event = string Day = date|
+> empty-decorated = |(Day |> friendly-date) (Cost |> usd) Note|
+> type-of empty-decorated => :|Day = date Cost = decimal Note = string|
+
+A value conversion is not presentation and cannot decorate a literal column header.
+
+> |(Ratio |> show)| 0.5 => error type_mismatch
+
+## Labels and table views
+
+`label` renames the displayed column header while keeping the identifier in code; `view.board` and `view.calendar` present a table without changing its logical value.
+
+> example
+  > deals = |Company (LastContact |> label "Last contact")| Acme 2026-07-12
+  > deals |> select Company LastContact
+  =>
+  > deals = |Company (LastContact |> label "Last contact")| Acme 2026-07-12
+  > deals |> select Company LastContact
+  Company Last contact
+  Acme    2026-07-12
+
+> posts = |Title (Publish |> format.date "MMM d")| A 2026-08-12 B _
+> type-of (posts |> view.calendar Publish) => :view
+
+## Choices
+
+A `choice` column validates written-out literal cells of its type, flagging out-of-set cells without dropping the row.
+
+> example
+  > stage = choice ["open" "done"]
+  > |Task (State |> stage)|
+     a open
+     b pending
+  =>
+  > stage = choice ["open" "done"]
+  > |Task (State |> stage)|
+     a open
+     b pending
+  warning a cell is not one of the column's choices
+  Task State
+  a    open
+  b    pending
+
+> example
+  > tier = choice [1 2 3]
+  > |Name (Tier |> tier)|
+     a 1
+     b 9
+  =>
+  > tier = choice [1 2 3]
+  > |Name (Tier |> tier)|
+     a 1
+     b 9
+  warning a cell is not one of the column's choices
+  Name Tier
+  a       1
+  b       9
+
+> role-pick = choice ["owner" "editor" "viewer"]
+> team = |Name (Role |> role-pick)| Alice owner Bob viewer
+> type-of team => :|Name = string Role = string|
+> team.Role.0  => "owner"
+
+> rate-pick = format.percent 0 |> choice [0.05 0.10 0.20]
+> tiers = |Name  (Rate |> rate-pick)  (State |> choice ['open 'done])|
+           Base  0.1                  'open
+           Pro   _                    'done
+> type-of tiers                                => :|Name = string Rate = decimal? State = (one-of open done)|
+> tiers.Rate.0 or-else 0                       => 0.1
+> tiers.State.1                                => 'done
+> type-of (tiers |> view.board State) => :view
+
+> levels = choice ["low" "high"]
+> |(Level |> levels |> role-pick)| low => error presentation_conflict
+> |(Count |> role-pick)| 1             => error type_mismatch
+> "a" |> choice []                     => error presentation_parameter_invalid
+> "a" |> choice ["a\nb"]               => error presentation_parameter_invalid
+> "a" |> choice ["a\tb"]               => error presentation_parameter_invalid
+> "a" |> choice ["dup" "dup"]          => error presentation_parameter_invalid
+> 0.1 |> choice [0.1 0.10]             => error presentation_parameter_invalid
+
+## Propagation across values and queries
+
+Formats and styles travel through names, functions, conditionals, splices, and query verbs; controls stay on the seat where they were written.
+
+> net = 1234.5 |> usd
+> net + 1                                         => 1235.5
+> show (~ Total \(net))                           => "Total $1,234.50"
+> show (~ Compact \(net |> format.compact 1))     => "Compact $1.2K"
+> show (~ Through a function: \((fn v -> v) net)) => "Through a function: $1,234.50"
+> "In text: \(net)"                               => "In text: $1,234.50"
+> show (ui.metric "Net" net)                      => "Net\n$1,234.50"
+
+> to-html (~ \(danger ~ 2) and \(bold ~ \(net))) => "<span style=\"color:#b91c1c\">2</span> and <b>$1,234.50</b>"
+> to-text (~ \(danger ~ 2))                       => "2"
+
+> late = danger "late"
+> type-of late                 => :view
+> to-html (~ Status: \(late))  => "Status: <span style=\"color:#b91c1c\">late</span>"
+
+> done = toggle true
+> to-text (~ It is \(done) now) => "It is true now"
+
+> tone = fn v -> if v > 1 -> danger (~ \(v)) else -> success (~ \(v))
+> to-html (~ \(tone 2) \(tone 0))         => "<span style=\"color:#b91c1c\">2</span> <span style=\"color:#15803d\">0</span>"
+> show (~ \(if 1 > 0 -> usd 5 else -> 6)) => "$5.00"
+
+`+` and `-` preserve a shared format; other operators produce a plain value.
+
+> show (~ \(net + usd 10) and \(net - net) and \(net * 2)) => "$1,244.50 and $0.00 and 2469.0"
+
+> sales = |Item (Amount |> usd)| a 10 b 20.5
+> net-sales = sales |> aggregate sum Amount
+> "\(net-sales)"                   => "$30.50"
+> show (ui.metric "Net" net-sales) => "Net\n$30.50"
+> paid = sales |> group Item Paid = (sum Amount)
+> "\(paid.0.Paid) and \(sales.1.Amount)" => "$10.00 and $20.50"
+
+> first = sales.1
+> also = first
+> amount-of = fn r -> r.Amount
+> "\(first.Amount) and \(also.Amount) and \(amount-of first)" => "$20.50 and $20.50 and $20.50"
+> nested = sales |> group Item
+> "\(nested.1.inner.0.Amount) and \(nested.0.inner |> aggregate sum Amount)" => "$20.50 and $10.00"
+> items = |Item| a b
+> joined = items |> embed sales Item
+> "\(joined.1.inner.0.Amount) and \((joined |> flatten).0.Amount)" => "$20.50 and $10.00"
+> looked = |Item| b c |> lookup sales Item
+> "\(looked.0.Amount)" => "$20.50"
+
+A new format on a column replaces the incoming one.
+
+> whole = format.percent 0
+> tenths = format.percent 1
+> shares = |Item (Share |> whole)| a 0.125
+> "\(shares.0.Share) and \((shares |> select Share = (Share |> tenths)).0.Share)" => "13% and 12.5%"
+
+## Column views and faces in queries
+
+Styles, links, and buttons live in `view.table`, which returns `:view`. Conflicting column-level `face` presentations across `if` arms are rejected.
+
+> people = |Name Age| Alice 30 Bob 25
+> show (view.table people Name V = (bold "\(Name) is \(Age)")) => "|Name V| Alice Alice is 30 Bob Bob is 25"
+> type-of (view.table people Name V = (bold Name))             => :view
+> conditional = people |> view.table Standing = (if Age >= 30 -> bold "top" else -> dim "rising")
+> type-of conditional => :view
+> show conditional    => "|Standing| top rising"
+
+> mixed = people |> view.table Age Standing = (if Age >= 30 -> danger "top" if Age >= 28 -> (if Age > 29 -> warning "near" else -> "close") else -> "rising")
+> type-of mixed => :view
+> show mixed    => "|Age Standing| 30 top 25 rising"
+> show (people |> view.table Name Alarm = (if Age >= 30 -> danger (show (60 / Age)) else -> Name)) => "|Name Alarm| Alice 2 Bob Bob"
+> select people Shown = (if Age >= 30 -> toggle true else -> plain false) => error presentation_conflict

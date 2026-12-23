@@ -1,0 +1,143 @@
+> set {view = 'app cell = 'both}
+
+# Types
+
+Kiki is statically typed. Most types are inferred, so annotations are only needed when pinning a schema or declaring a nominal type. The whole document is type-checked, including inline expressions in prose.
+
+## Reading types
+
+A type starts with `:` and annotates the value rather than the binding name. Hover any symbol to see its inferred type, or inspect it with `type-of`:
+
+> some-int = :int 123
+> some-decimal = :decimal 123
+> type-of some-int
+> type-of some-decimal
+
+## Built-in types
+
+Kiki includes built-in types for scalars, dates and times, views, charts, raw bytes, actions, and types themselves.
+
+> type-of true  => :bool
+> type-of 123   => :int
+> type-of 12.3  => :decimal
+> type-of 12e3  => :float
+> type-of "abc" => :string
+
+> type-of 2026-12-31T23:59:59 => :timestamp
+> type-of 2025-12-31          => :date
+> type-of 23:59:59            => :time
+> type-of 12h                 => :duration
+
+> type-of alice@example.com  => :email
+> type-of https://kikiai.app => :url
+
+`:view` represents formatted prose, controls, and layouts; `:chart` represents charts; `:bytes` represents raw file contents; `:action` represents a row button activation inside a table; `:void` represents no value; and `:type` is the type of types.
+
+## Optional types
+
+Append `?` to any type to allow `null`. Reading an empty optional raises `!null`; unwrap it with `or-else` (see `doc/effect.ki`).
+
+> maybe-age = :int? null
+> type-of maybe-age
+> maybe-age or-else 0 => 0
+
+## Structural types
+
+The collection types are list, record, table, and dictionary:
+
+> names = ["alice" "bob"]
+> alice = {name = "alice" age = 20}
+> users = |name age| alice 20 bob 30
+> scores = dict.from-entries [{key = "alice" value = 20} {key = "bob" value = 30}]
+
+> type-of names
+> type-of alice
+> type-of users
+> type-of scores
+
+## Function types
+
+Function types list parameter types, the return type, and any effects the function may perform. Type expressions like `:(fn ...)` and `:{...}` do not use commas.
+
+> type-of (fn x y -> x % y)
+
+## Type parameters
+
+A single lowercase letter in a type is a type parameter (similar to generics or type variables). `:(fn a -> a)` means "for any type `a`, takes an `a` and returns an `a`."
+
+> identity = fn x -> x
+> type-of identity
+> type-of list.is-empty
+> type-of (identity 1)
+> type-of (identity 1 + identity 2.3)
+
+## Type classes
+
+Operators and sequence functions work across multiple types via five built-in type classes:
+
+- `num`: arithmetic over `int`, `decimal`, and `float`.
+- `frac`: division over `decimal` and `float`.
+- `eq`: equality with `==` and `!=`.
+- `ord`: ordering with `<`, `<=`, `>`, and `>=`.
+- `seq`: common sequence operations over strings, lists, and tables (`length`, `take`, `drop`, `slice`, `concat`, `list.concat`).
+
+The class name replaces the type variable in displayed types and constrains repeated occurrences to the same call-site type:
+
+> double = fn x -> x + x
+> equal = fn x y -> x == y
+> before = fn x y -> x < y
+> divide = fn x y -> x / y
+> type-of double
+> type-of equal
+> type-of before
+> type-of divide
+> type-of length
+
+## Named types
+
+Binding a type expression gives it a nominal identity. A nominal type does not unify with other names or with its underlying structural type; cast to the name to brand, and cast to the underlying type to unbrand:
+
+> celsius = :int
+> fahrenheit = :int
+
+> :celsius 5 == :fahrenheit 5 => error type_mismatch
+> :celsius 5 == 5             => true
+> :celsius 5 + 1              => :celsius 6
+> :int (:celsius 5)           => 5
+
+Named types can be parameterized. Free single-letter type variables become parameters in alphabetical order (`a`, `b`, ...), or use `:(type ... -> ...)` for explicit order, descriptive names, or phantom parameters:
+
+> pair = :{first = a second = b}
+> type-of (:(pair int string) {first = 1 second = "hi"}) => :(pair int string)
+> custom-pair = :(type key val -> {k = key v = val})
+> type-of (:(custom-pair string int) {k = "x" v = 1}) => :(custom-pair string int)
+
+## One-of types
+
+`one-of` creates a closed set of tagged variants. Variants start with `'` and may carry a typed payload:
+
+> color = :(one-of red green blue)
+> type-of (:color 'red)
+
+> shape = :(one-of circle = decimal rectangle = {height = decimal width = decimal})
+> type-of (:shape ('circle 2.0))
+
+Named variants can be recursive and parameterized; nested constructors infer their nominal brand from the outer cast:
+
+> tree = :(one-of
+    leaf = a
+    node = {left = (tree a) right = (tree a)})
+> type-of (:(tree int) ('node {left = ('leaf 1) right = ('leaf 2)})) => :(tree int)
+
+## Task and state types
+
+`:(task result)` describes deferred work, `:(state value)` describes a session-state input whose current value has the inner type, and `:(face value)` describes a format or control decorator:
+
+> type-of (print "hi")                   => :(task void)
+> type-of (state "Untitled")             => :(state string)
+> type-of (state (50 |> slider 0 100 1)) => :(state int)
+> type-of (format.money "USD")           => :(face decimal)
+
+## Where next
+
+- `doc/effect.ki` — errors, optionals, `state`, and custom effects

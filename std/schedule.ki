@@ -1,0 +1,61 @@
+# std/schedule
+
+Recurring scheduled tasks. Import this module explicitly (`import "std/schedule"`).
+
+## Rules
+
+Run every day at a given clock time.
+> export daily = fn at -> {Every = "daily" Day = 0 At = at}
+> daily 09:00 => {Every = "daily" Day = 0 At = 09:00}
+
+Run Monday through Friday at a given clock time.
+> export weekdays = fn at -> {Every = "weekdays" Day = 0 At = at}
+> weekdays 08:30 => {Every = "weekdays" Day = 0 At = 08:30}
+
+Run once a week on the named weekday (`'monday` through `'sunday`) at a given clock time.
+> export weekly = fn day at -> {Every = "weekly" Day = (weekday-num day) At = at}
+> weekday-num = fn 'monday    -> 1
+                fn 'tuesday   -> 2
+                fn 'wednesday -> 3
+                fn 'thursday  -> 4
+                fn 'friday    -> 5
+                fn 'saturday  -> 6
+                fn 'sunday    -> 7
+> weekly 'friday 17:00 => {Every = "weekly" Day = 5 At = 17:00}
+
+Run once a month on day `n` (`1`-`31`; shorter months run on their last day) at a given clock time.
+> export monthly = fn day at -> {Every = "monthly" Day = day At = at}
+> monthly 1 08:00 => {Every = "monthly" Day = 1 At = 08:00}
+
+## Description
+
+Format a schedule rule as readable text.
+> export describe = fn rule ->
+    t = clock-text rule.At
+    rule.Every
+      |> fn "daily"    -> "Every day at \(t)"
+         fn "weekdays" -> "Weekdays at \(t)"
+         fn "weekly"   -> "Every \(day-name rule.Day) at \(t)"
+         fn _          -> "Monthly on day \(rule.Day) at \(t)"
+> pad2 = fn n -> if n < 10 -> "0\(n)" else -> "\(n)"
+> clock-text = fn at -> "\(pad2 (time.hour at)):\(pad2 (time.minute at))"
+> day-name = fn 1 -> "Monday"
+             fn 2 -> "Tuesday"
+             fn 3 -> "Wednesday"
+             fn 4 -> "Thursday"
+             fn 5 -> "Friday"
+             fn 6 -> "Saturday"
+             fn _ -> "Sunday"
+> describe (daily 09:05)          => "Every day at 09:05"
+> describe (weekly 'monday 14:00) => "Every Monday at 14:00"
+
+## Schedules
+
+Low-level schedule view primitive used by `every`.
+> export schedule-view = :(fn view (task a) -> view) native
+
+Bind a label, a cadence rule, and a task into a schedule view. Schedules start turned off; enable them in a synced workspace to run automatically, or click `Run now` to test immediately.
+> export every = fn label rule body ->
+    mins = time.hour rule.At * 60 + time.minute rule.At
+    spec = "\(label)\n\(rule.Every)\n\(rule.Day)\n\(mins)\n\(describe rule)"
+    schedule-view spec body

@@ -1,0 +1,83 @@
+# Dict
+
+## Construction and lookup
+
+> scores = dict.from-lists ["ada" "ben" "cara"] [95 82 91]
+> type-of scores                  => :(dict string int)
+> dict.size scores                => 3
+> dict.is-empty scores            => false
+> dict.is-non-empty scores        => true
+> dict.has scores "ada"           => true
+> dict.has scores "dan"           => false
+> dict.get scores "ada"           => :int? 95
+> dict.get scores "dan"           => null
+> dict.get scores "dan" or-else 0 => 0
+> show scores                     => "dict {\"ada\" = 95 \"ben\" = 82 \"cara\" = 91}"
+
+Duplicate keys keep the last value in first-seen key order.
+
+> dup = dict.from-lists ["a" "b" "a"] [1 2 9]
+> dict.keys dup   => ["a" "b"]
+> dict.values dup => [9 2]
+
+## Immutability, update, remove, and merge
+
+> updated = scores |> dict.set "ben" 88 |> dict.set "dan" 77
+> dict.get scores "ben"  => :int? 82
+> dict.get updated "ben" => :int? 88
+> dict.get updated "dan" => :int? 77
+> dict.size updated      => 4
+
+> trimmed = updated |> dict.remove "cara" |> dict.remove "missing"
+> dict.has trimmed "cara" => false
+> dict.size trimmed       => 3
+
+> extra = dict.from-lists ["ben" "eve"] [100 99]
+> merged = dict.merge scores extra
+> dict.get merged "ben" => :int? 100
+> dict.get merged "eve" => :int? 99
+> dict.size merged      => 4
+
+## Folding, entries, and map-values
+
+> counts = ["a" "b" "a" "c" "a" "b"] |> list.fold (fn d k -> dict.update d k 0 ($ + 1)) dict.empty
+> dict.get counts "a" => :int? 3
+> dict.get counts "b" => :int? 2
+> dict.get counts "c" => :int? 1
+
+> dict.entries (dict.from-lists ["x" "y"] [1 2]) => [{key = "x" value = 1} {key = "y" value = 2}]
+> dict.from-entries [{key = "x" value = 1} {key = "y" value = 2}] == dict.from-lists ["y" "x"] [2 1] => true
+> scores |> dict.map-values ($ + 5) |> dict.get "ada" => :int? 100
+
+## Key and value types
+
+Decimal keys normalize scale (`1.50` and `1.5` hit the same entry); dicts work with nested dicts, lists, records, optionals, and table queries.
+
+> dec-map = dict.from-lists [1.50 2.0] ["half" "two"]
+> dict.get dec-map 1.5 => :string? "half"
+
+> grouped = dict.empty |> dict.set "a" [1 2] |> dict.set "b" [3]
+> dict.get grouped "a" => :[int]? [1 2]
+
+> nested = dict.empty |> dict.set "outer" (dict.empty |> dict.set "inner" 42)
+> nested |> dict.get "outer" |> (fn null -> null fn d -> dict.get d "inner") => :int? 42
+
+> rates = |Code Rate| USD 1.0 EUR 0.92 GBP 0.79
+> rate-map = dict.from-lists rates.Code rates.Rate
+> |Code Amt| USD 100 EUR 50 JPY 200 |> filter dict.has rate-map Code |> select Code Local = (Amt * (dict.get rate-map Code or-else 1.0)) => |Code Local| USD 100.0 EUR 46.00
+
+## Large dicts
+
+> big-keys = range 0 1000
+> big-vals = range 0 1000 |> map $ * 3
+> big-dict = dict.from-lists big-keys big-vals
+> dict.size big-dict     => 1000
+> dict.get big-dict 777  => :int? 2331
+> dict.has big-dict 999  => true
+> dict.has big-dict 1001 => false
+
+## Type errors
+
+> dict.get scores 123               => error type_mismatch
+> :(dict (fn int -> int) int)       => :(dict (fn int -> int) int)
+> dict.from-lists [(fn x -> x)] [1] => error type_mismatch

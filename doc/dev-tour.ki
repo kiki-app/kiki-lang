@@ -1,0 +1,187 @@
+> set {view = 'app cell = 'both}
+
+# Kiki for programmers
+
+Kiki is a statically typed, literate query, markup, and programming language built on minimal Lisp-like syntax and algebraic effects. This tour is itself a runnable Kiki program.
+
+Looking for a 60-second overview? See `try/lang-tour.ki`. For a general walkthrough, start with `doc/tour.ki`.
+
+## Types and values
+
+A type starts with `:` and annotates the value rather than the binding name. `=>` writes an inline unit test.
+
+> my-id = :int 123
+> type-of my-id
+
+> type-of true               => :bool
+> type-of 12.3               => :decimal
+> type-of 2026-12-31         => :date
+> type-of alice@example.com  => :email
+> type-of https://kikiai.app => :url
+> type-of :int               => :type
+
+See `doc/type.ki` for all scalar, temporal, and refined types.
+
+The core collections are lists, records, and tables (`_` writes an empty optional cell):
+
+> names = ["alice" "bob"]
+> alice = {name = "alice" age = 20}
+> users = |name age role| alice 20 "eng" bob 30 _
+
+> type-of names => :[string]
+> type-of alice => :{name = string age = int}
+> type-of users => :|name = string age = int role = string?|
+
+A table works both ways:
+
+- As a list of records: `users.0` is \(users.0).
+- As a record of column lists: `users.name` is \(users.name).
+
+Table rows are ordered like a spreadsheet and stored in columns at runtime for vectorized query execution.
+
+## Queries
+
+Pipe any table through `filter`, `extend`, `drop-null`, `select`, `sort`, `group`, `lookup`, and `aggregate`:
+
+> users
+    |> drop-null role
+    |> extend next-age = (age + 1)
+    |> select name role next-age
+
+> orders = |customer item amount| alice "mug" 18.00 alice "beans" 24.00 bob "mug" 18.00
+> orders
+    |> group customer orders = count total = (sum amount)
+    |> sort -total
+
+See `doc/query.ki` for joins (`lookup`, `embed`), window functions (`running`), and pivots (`reshape`).
+
+## Functions
+
+Define functions with `fn` and call them with `(callee args)`:
+
+> add = fn x y -> x + y
+> add 3 4
+> type-of add
+
+Multi-line bodies bind locals scoped to the block and evaluate to the last expression. Use `return` for an early exit, or `do` for a local block without a function:
+
+> add-two = fn x ->
+    y = x + 1
+    y + 1
+> add-two 10
+
+> clamp-positive = fn x ->
+    if x <= 0 -> return 0
+    x * 2
+> clamp-positive -3 => 0
+> clamp-positive 4  => 8
+
+> total = do
+    a = 1
+    b = 2
+    a + b
+> total
+
+Functions are first-class values. `|>` pipes a value as the first argument, and `.` composes functions:
+
+> make-adder = fn n -> fn x -> x + n
+> (make-adder 2) 40
+
+> double = fn x -> x + x
+> 5 |> double |> add 1
+> (double . add-two) 5
+
+## Pattern matching
+
+Write multiple `fn` clauses to pattern match on values, lists, records, or guards:
+
+> fib = fn 0 -> 1
+        fn 1 -> 1
+        fn n -> fib (n - 1) + fib (n - 2)
+> fib 10
+
+> len = fn []       -> 0
+        fn [x | xs] -> 1 + len xs
+> len [10 20 30]
+
+> sign = fn n if n < 0  -> "neg"
+         fn n if n == 0 -> "zero"
+         fn n           -> "pos"
+> sign 7
+
+Pipe a value into an anonymous multi-clause `fn` for inline matching:
+
+> 7 |> fn 0          -> "zero"
+       fn n if n > 0 -> "pos"
+       fn _          -> "neg"
+
+## Data types
+
+Bind a type expression to create a nominal type, or use `one-of` for tagged variants (prefixed with `'`):
+
+> id = :int
+> type-of (:id 5) => :id
+> :id 5 == 5      => true
+> :id 5 == :int 5 => error type_mismatch
+
+> shape = :(one-of circle = decimal rectangle = {height = decimal width = decimal})
+> area = fn :shape ('circle r)                 -> 3.14 * r * r
+         fn :shape ('rectangle {height width}) -> height * width
+> area ('circle 3)                         => 28.26
+> area ('rectangle {height = 2 width = 5}) => 10
+
+See `doc/type.ki` for generics, type classes, and recursive variants.
+
+## Effects
+
+Errors, missing values, state, and I/O all use algebraic effects prefixed with `!`:
+
+> 10 / 0 => !div-by-zero
+
+`handle` intercepts an effect for the rest of its block. Unlike exceptions, handlers for user effects can call `resume` to continue from the raise site:
+
+> safe-div = fn :int a :int b ->
+    handle !div-by-zero -> 0
+    a / b
+> safe-div 10 0 => 0
+
+> apply-discount = fn price -> price - !discount price
+> handle !discount x -> resume (x * 0.10)
+  apply-discount 100 => 90
+
+The compiler infers which effects each function can perform and removes handled effects from its type:
+
+> type-of (fn :int x :int y -> x / y)
+> type-of safe-div
+> type-of apply-discount
+
+## Optionals
+
+A `?` suffix marks an optional type that may hold `null`. Reading an empty optional or indexing out of bounds raises `!null`; handle it with `or-else`, `option.map-or`, or `handle !null`:
+
+> may-double = fn :int? x -> (x or-else 0) * 2
+> may-double 10   => 20
+> may-double null => 0
+
+## Reactive state and tasks
+
+Session-scoped `state` bindings behave as algebraic effects (`!name`) that back live UI controls (`slider`, `toggle`, `choice`, `date-picker`). Side effects like `table.insert`, `table.update`, and `io.write-table` return first-class `:(task ...)` values that run when attached to a `button` or executed from the CLI (`doc/ui.ki`, `doc/program.ki`).
+
+## Modules
+
+Each `.ki` file is a module. Mark public bindings with `export` and import another file by path without `.ki` (`a = import "notes/a"`).
+
+Paths starting with `./` or `../` resolve relative to the importing file's folder (`import "./records"`), keeping folders portable when copied or renamed. On the CLI, workspace paths resolve from the current working directory (`kiki test notes/b.ki`).
+
+Available without an explicit `import` in every module:
+
+- The prelude (`length`, `concat`, `take`, `drop`, `slice`, `show`), promoted `list.range`, `math.abs`/`min`/`max`, `table.label`, and all of `std/ui`.
+- Standard-library namespaces (`string`, `math`, `list`, `dict`, `option`, `parse`, `date`, `time`, `duration`, `io`, `files`, `path`, `table`, `format`, `ui`). `std/schedule`, `std/random`, and `std/finance` require an explicit `import`.
+
+## Where next
+
+- `doc/type.ki` — scalar, structural, generic, nominal, and `one-of` types
+- `doc/effect.ki` — errors, optionals, `state`, and custom effects
+- `doc/query.ki` — columnar queries, joins, grouping, and windows
+- `doc/program.ki` — `:(task ...)` values, file I/O, CLI programs, and host capabilities
+- `std/index.ki` — standard library reference

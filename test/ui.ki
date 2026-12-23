@@ -1,0 +1,215 @@
+# UI
+
+State declarations, controls, form fields, validation, reset, layout containers, fragments, and buttons.
+
+## State and control decorators
+
+> type-of (state "Untitled") => :(state string)
+> name = state "Untitled"
+> "hi \(name)" => "hi Untitled"
+
+A `state` spec outside a def is an ordinary record value.
+
+> example
+  > state 1.2
+  =>
+  > state 1.2
+  {default = 1.2}
+
+> card = state {w = 3 h = 2}
+> card.w * card.h => 6
+
+> type-of toggle         => :(face bool)
+> type-of (toggle false) => :bool
+> dark = toggle false
+> dark                  => false
+> toggle false |> plain => error presentation_conflict
+
+> example
+  > toggle false
+  > toggle true
+  =>
+  > toggle false
+  —
+  > toggle true
+  ✓
+
+## Decorated state and source controls
+
+> toggle-state = state (toggle false)
+> toggle-state => false
+> volume = state (50 |> slider 0 100 1)
+> volume + 1 => 51
+> ratio = state (0.5 |> slider 0 1 0.01)
+> ratio => 0.5
+> growth = state (1.2 |> plain)
+> 10 * growth => 12
+
+> plan = state ("sync" |> choice ["sync" "pro"])
+> plan            => "sync"
+> "plan: \(plan)" => "plan: sync"
+> rate = state (0.10 |> format.percent 0 |> choice [0.05 0.10 0.20])
+> rate * 100 => 10.00
+> month = state (2026-08-01 |> format.date "MMM yyyy" |> choice [2026-08-01 2026-09-01])
+> date.month month => 8
+> priority = state ('med |> choice ['low 'med 'high])
+> priority |> (fn 'low  -> 1
+               fn 'med  -> 2
+               fn 'high -> 3) => 2
+> letter = state (long-text "Dear all,\n\nSee you Monday.")
+> letter => "Dear all,\n\nSee you Monday."
+
+> stage = "open" |> choice ["open" "done"]
+> stage => "open"
+> offset = -10 |> choice [-10 0 10]
+> offset => -10
+> mood = 'calm |> choice ['calm 'busy]
+> type-of mood => :(one-of calm busy)
+> subject = short-text "Closed Friday"
+> type-of subject => :string
+
+`rich-text` edits document prose directly and cannot be wrapped in `state`.
+
+> draft = rich-text ~
+  Dear all, \(bold ~ welcome).
+> to-text draft => "Dear all, welcome."
+> type-of draft => :view
+
+> example
+  > bad = state (rich-text ~ hello)
+  =>
+  > bad = state (rich-text ~ hello)
+  error rich-text cannot be a state: prose is part of the document, so what is written in it is always saved
+
+## Dynamic options
+
+> sales = |Region City| West SF East NYC West LA
+> regions = sales.Region |> distinct
+> region = state (regions.0 |> choice regions)
+> region => "West"
+> cities = (sales |> filter Region == region).City |> distinct
+> city = state (cities.0 |> choice cities)
+> city => "SF"
+> months = [2026-08-01 2026-09-01 2026-10-01]
+> chosen-month = state (months.0 |> format.date "MMM yyyy" |> choice months)
+> date.year chosen-month          => 2026
+> {a = 1} |> choice [{a = 1}]     => error presentation_parameter_invalid
+> 'ok 1 |> choice [('ok 1) 'none] => error presentation_parameter_invalid
+
+## Queries, abstraction, and handlers
+
+> scores = |Cohort Score| A 48 B 78
+> scores |> filter Score >= volume |> aggregate count => 1
+
+> percent-knob = fn d -> state (d |> slider 0 100 1)
+> cutoff = percent-knob 50
+> cutoff + 1 => 51
+
+> (handle !volume v -> resume (v + 5)) volume * 2  => 110
+> (handle !plan c -> resume "pro") "plan: \(plan)" => "plan: pro"
+> (handle !growth g -> resume (g * 2)) 10 * growth => 24
+
+`state` cannot be computed as a table column; `toggle` stays a plain bool column decorator.
+
+> tasks = |Task| A B C
+> (tasks |> select Task Flag = false).Flag                 => [false false false]
+> tasks |> select Task Selected = (state "x")              => error state_table_column
+> type-of (tasks |> select Task Selected = (toggle false)) => :|Task = string Selected = bool|
+
+## Placing controls, fields, hints, and reset
+
+> office = true
+> family = state ("ada@x.y" |> choice ["ada@x.y" "bo@x.y"])
+> preview = if office -> col [(dim "Preview as") (input family)] else -> dim ""
+> type-of preview => :view
+> family          => "ada@x.y"
+> input office    => error input_needs_control
+> input 3         => error input_needs_control
+
+> owner = state "Maya"
+> owner                                                          => "Maya"
+> type-of (concat "" owner)                                      => :string
+> type-of (field "Owner" owner |> hint "Responsible person.")    => :view
+> type-of (field "At risk" toggle-state |> hint "Needs action.") => :view
+> type-of (field "Volume" volume |> hint "Target level.")        => :view
+> type-of (field "Subject" subject |> hint "One line.")          => :view
+> type-of (field "Dark" dark)                                    => :view
+> type-of (input dark)                                           => :view
+> field "Count" 3                                                => error field_needs_control
+
+> project = state "Kiki" |> required "Add a project name."
+> project                           => "Kiki"
+> type-of (field "Project" project) => :view
+
+> type-of (reset project)                        => :(task void)
+> type-of (ui.reset owner)                       => :(task void)
+> type-of (owner |> reset)                       => :(task void)
+> type-of (task [(reset project) (reset owner)]) => :(task [(task void)])
+> type-of (button "Reset" (reset project))       => :view
+> reset 3                                        => error reset_needs_state
+> reset subject                                  => error reset_needs_state
+> reset office                                   => error reset_needs_state
+
+## Containers, tags, and fragments
+
+> type-of (col [(~ a) (~ b)])    => :view
+> type-of (row [(~ a) (~ b)])    => :view
+> type-of (grid 2 [(~ a) (~ b)]) => :view
+> type-of (bold "plain text")    => :view
+
+> show (col [(~ first) (~ second)]) => "first\nsecond"
+> show (row [(~ left) (~ right)])   => "left right"
+> show (grid 2 [(~ a) (~ b) (~ c)]) => "a\nb\nc"
+
+> flagged = true
+> type-of (if flagged -> col [(~ a)] else -> dim "off") => :view
+> type-of (if flagged -> dim "off" else -> col [(~ a)]) => :view
+
+> type-of (bold ~ Save |> tag "primary") => :view
+> show ((~ welcome) |> tag "hero")       => "welcome"
+> show ([(~ a) (~ b)] |> tag "stack")    => "a\nb"
+> type-of (scores |> tag "boxed")        => :view
+
+Tables and charts nested in a container keep their typed rendering.
+
+> example
+  > metrics = |Name Score| A 1 B 2
+  > plot = metrics |> chart.bar x = Name y = Score
+  > row [(~ Summary) metrics plot]
+  =>
+  > metrics = |Name Score| A 1 B 2
+  > plot = metrics |> chart.bar x = Name y = Score
+  > row [(~ Summary) metrics plot]
+  Summary Name Score
+  A        1
+  B        2 [chart]
+
+Aligned `~` fragments collect into a container's `[view]` argument.
+
+> show (row ~ left side
+            ~ right side) => "left side right side"
+> show (col ~ first
+            ~ second) => "first\nsecond"
+> n = 2
+> show (col ~ count \(n)
+            ~ done) => "count 2\ndone"
+> pair = grid 2 ~ a
+                ~ b
+> type-of pair => :view
+
+## Buttons
+
+> save = button "Save greeting" (write-file "out.txt" (io.encode "hi"))
+> type-of save                                                        => :view
+> show (button "Save" (write-file "out.txt" (io.encode "hi")))        => "[button Save]"
+> show (button "Run \(n) steps" (print n))                            => "[button Run 2 steps]"
+> type-of (button (bold ~ Save) (print 1))                            => :view
+> type-of (button "Run" (print 1) |> enabled false "Complete first.") => :view
+> type-of (button "Deploy" (print 1) |> confirm "Deploy now?")        => :view
+> type-of (col [(button "Create" (print "created")) (bold ~ Repos)])  => :view
+
+> example
+  > button "Run" (print 1) |> enabled false "Complete first."
+  =>
+  > button "Run" (print 1) |> enabled false "Complete first."
+  [button Run] (disabled: Complete first.)

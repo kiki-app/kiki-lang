@@ -1,0 +1,23 @@
+.{
+    .name = .kiki,
+    .version = "0.0.1",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .kh = .{
+            .url = "git+https://github.com/kiki-app/kiki-highlight#905caa62984cd05c2c88787aa51cfad55e8ad9c8",
+            .hash = "kh-0.0.1-eb7mj4ZwAQBD1U9ESokMCkf9YGlavEoNy2ByUnqpZSL9",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "std",
+        "test",
+        "tool",
+        "doc",
+        "LICENSE",
+        "README.md",
+    },
+    .fingerprint = 0x38023421bc5373f7,
+}

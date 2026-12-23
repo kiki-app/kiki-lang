@@ -1,0 +1,122 @@
+# std/string
+
+Strings are UTF-8 text indexed by Unicode code points. Use `byte-length` (or `io.size` on `:bytes`) for raw UTF-8 byte counts.
+
+## Length
+
+Return the number of Unicode code points in a string (matches prelude `length`).
+> export length = :(fn string -> int) native
+> length "café" => 4
+
+Return the number of UTF-8 bytes in a string.
+> export byte-length = :(fn string -> int) native
+> byte-length "café" => 5
+
+## Split and join
+
+Split a string at each occurrence of a separator.
+> export split = :(fn string string -> [string]) native
+> split "red,green,blue" "," => ["red" "green" "blue"]
+
+Join a list of strings with a separator.
+> export join = :(fn [string] string -> string) native
+> join ["red" "green" "blue"] ", " => "red, green, blue"
+
+Split a string into lines.
+> export lines = :(fn string -> [string]) native
+> lines "first\nsecond" => ["first" "second"]
+
+Return the non-blank lines of a string.
+> export non-blank-lines = fn text -> lines text |> filter is-non-blank $
+> non-blank-lines "first\n\nsecond" => ["first" "second"]
+
+Split a string into whitespace-separated words.
+> export words = :(fn string -> [string]) native
+> words "  have fun  " => ["have" "fun"]
+
+Split a string into individual Unicode code points.
+> export chars = :(fn string -> [string]) native
+> chars "café" => ["c" "a" "f" "é"]
+> chars "🇺🇸"   => ["🇺" "🇸"]
+
+## Whitespace
+
+Remove leading and trailing whitespace.
+> export trim = :(fn string -> string) native
+> trim " hi " => "hi"
+
+Remove leading whitespace.
+> export trim-start = :(fn string -> string) native
+> trim-start "  hi  " => "hi  "
+
+Remove trailing whitespace.
+> export trim-end = :(fn string -> string) native
+> trim-end "  hi  " => "  hi"
+
+Check whether a string is empty after trimming whitespace.
+> export is-blank = fn text -> trim text == ""
+> is-blank "   " => true
+
+Check whether a string contains non-whitespace characters.
+> export is-non-blank = fn text -> not (is-blank text)
+> is-non-blank " kiki " => true
+
+## Transformations
+
+Uppercase ASCII letters.
+> export to-upper = :(fn string -> string) native
+> to-upper "Kiki" => "KIKI"
+
+Lowercase ASCII letters.
+> export to-lower = :(fn string -> string) native
+> to-lower "KIKI" => "kiki"
+
+Replace every occurrence of a substring with another.
+> export replace = :(fn string string string -> string) native
+> replace "one two one" "one" "three" => "three two three"
+
+Percent-encode a string for a URL path segment or query value (letters, digits, and `-._~` stay unescaped; all other bytes become `%XX`).
+> export url-encode = :(fn string -> string) native
+> url-encode "a b&c" => "a%20b%26c"
+
+## Search
+
+Check whether a string contains a substring.
+> export contains = :(fn string string -> bool) native
+> contains "hello" "ell" => true
+
+Check whether a string starts with a prefix.
+> export starts-with = :(fn string string -> bool) native
+> starts-with "hello" "he" => true
+
+Check whether a string ends with a suffix.
+> export ends-with = :(fn string string -> bool) native
+> ends-with "hello" "lo" => true
+
+Return the code-point index of a substring's first occurrence, or `null` if absent.
+> export index-of = :(fn string string -> int?) native
+> index-of "café" "é" => :int? 3
+> index-of "café" "z" => null
+
+Return the code-point index of a substring's last occurrence, or `null` if absent.
+> export last-index-of = :(fn string string -> int?) native
+> last-index-of "one two one" "one" => :int? 8
+> last-index-of "one two one" "z"   => null
+
+## Slicing and padding
+
+Return the substring from code-point index `a` (inclusive) to `b` (exclusive), clamping out-of-range bounds.
+> export slice = :(fn string int int -> string) native
+> slice "café" 3 4 => "é"
+
+Repeat a string `n` times.
+> export repeat = :(fn string int -> string) native
+> repeat "ha" 3 => "hahaha"
+
+Pad the start of a string with `pad` until it reaches `width` characters.
+> export pad-start = :(fn string int string -> string) native
+> pad-start "7" 3 "0" => "007"
+
+Pad the end of a string with `pad` until it reaches `width` characters.
+> export pad-end = :(fn string int string -> string) native
+> pad-end "7" 3 "0" => "700"

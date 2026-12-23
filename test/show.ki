@@ -1,0 +1,49 @@
+# Show
+
+`show` renders any value to its unquoted content string (strings nested inside collections keep their quotes).
+
+## Scalars and temporal values
+
+> show 42                  => "42"
+> show -7                  => "-7"
+> show true                => "true"
+> show 3.50                => "3.50"
+> show 1e2                 => "100.0"
+> type-of (show 42)        => :string
+> show "hi"                => "hi"
+> show bob@corp.com        => "bob@corp.com"
+> show https://kiki.dev    => "https://kiki.dev"
+> show 2025-06-22          => "2025-06-22"
+> show 23:59:59            => "23:59:59"
+> show 2025-12-31T23:59:59 => "2025-12-31T23:59:59"
+> show 90m                 => "1h30m"
+
+## Collections and scalar-lane lists
+
+> show [1 2 3]       => "[1 2 3]"
+> show {x = 1 y = 2} => "{x = 1 y = 2}"
+> show 'red          => "'red"
+> show ('circle 2.0) => "'circle 2.0"
+
+> example
+  > show {name = "ada" age = 20}
+  =>
+  > show {name = "ada" age = 20}
+  "{age = 20 name = "ada"}"
+
+> show [2026-08-14 2026-09-30 2026-11-15]  => "[2026-08-14 2026-09-30 2026-11-15]"
+> show [11:30:00 23:59:59]                 => "[11:30:00 23:59:59]"
+> show [1h 12h]                            => "[1h 12h]"
+> show [alice@example.com bob@example.com] => "[alice@example.com bob@example.com]"
+
+> dated = |K :date D| a 2026-08-14 b 2026-09-30 c 2026-11-15
+> show dated.D => "[2026-08-14 2026-09-30 2026-11-15]"
+> show dated   => "|K D| a 2026-08-14 b 2026-09-30 c 2026-11-15"
+
+## Composition
+
+> 42 |> show               => "42"
+> type-of (fn x -> show x) => :(fn a -> string)
+> handle !parse-error -> 0
+  parse.int (show 123) => 123
+> |N| 1 2 3 |> select S = (show N) => |S| "1" "2" "3"

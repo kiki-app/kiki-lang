@@ -1,0 +1,204 @@
+# Numbers and scalars
+
+## Arithmetic and numeric types
+
+> 1 + 2      => 3
+> 2 * 3 + 4  => 10
+> 2 + 3 * 4  => 14
+> -(1 + 2)   => -3
+> 1.5 + 2.25 => 3.75
+
+`/` divides in decimal or float without truncating; `math.div` is truncating integer division.
+
+> 1 / 2           => 0.5
+> 7 / 2           => 3.5
+> 8 / 2 - 3       => 1
+> type-of (1 / 2) => :decimal
+> math.div 7 2    => 3
+> math.div -7 2   => -3
+
+> half = fn x -> x / 2
+> half 7       => 3.5
+> half 1e4     => 5e3
+> type-of half => :(fn frac -> frac !div-by-zero)
+
+> 7 % 3                   => 1
+> 10 % 5                  => 0
+> 2 + 3 % 2               => 3
+> 3 * 4 % 5               => 2
+> -7 % 3                  => -1
+> 7 % -3                  => 1
+> -7 % -3                 => -1
+> 10 % 5 == 0             => true
+> 2.5 % 1                 => error type_mismatch
+> 5 % 0                   => !div-by-zero
+> :float 1.0 / :float 0.0 => !div-by-zero
+> handle !div-by-zero -> 0
+  5 % 0 => 0
+> type-of (fn :int n -> n % 2) => :(fn int -> int !div-by-zero)
+
+Ints widen into decimal or float symmetrically; exact decimal and approximate float never mix implicitly.
+
+> 1 + 2.0     => 3.0
+> :int 12     => 12
+> type-of 1e2 => :float
+> n = 2
+> 1.2 * n  => 2.4
+> n * 1.2  => 2.4
+> n < 2.5  => true
+> n == 2.0 => true
+> scale = fn :decimal x -> x * 10
+> scale n => 20
+
+> sum2 = fn a b -> a + b
+> sum2 35 12.50 => 47.50
+> sum2 12.50 35 => 47.50
+> min n 1.5     => 1.5
+> min 1.5 n     => 1.5
+> sum2 1.5 1e2  => error mixed_exactness
+
+> |Price Qty| 1.50 2 2.25 3 |> map Price * Qty => [3.00 6.75]
+
+> 1.5 + 1e2               => error mixed_exactness
+> :float 1.5 + 1e2        => 101.5e0
+> 1.5 + :decimal 1e2      => 101.5
+> 36028797018963968 * 1.5 => error int_exceeds_decimal
+
+Decimal arithmetic is exact with 16–17 significant digits; comparisons align scales.
+
+> :decimal 12                      => 12
+> type-of (:decimal 12)            => :decimal
+> 0.1 + 0.2                        => 0.3
+> 1.50 + 2.25                      => 3.75
+> 4.00 - 1.5                       => 2.50
+> 0.2 * 0.3                        => 0.06
+> 5.0 / 2.0                        => 2.5
+> type-of 0.1                      => :decimal
+> 1.50 == 1.5                      => true
+> 0.1 + 0.2 == 0.3                 => true
+> 1.5 < 1.50001                    => true
+> 1 / 3                            => 0.33333333333333333
+> 2 / 3                            => 0.6666666666666667
+> 99999999.9 * 99999999.9          => 9999999980000000
+> :decimal 30000000000000000 + 0.5 => 30000000000000001
+> 0.0000000001 * 0.0000000001      => 0
+> :decimal 1e-12                   => 0.000000000001
+> :decimal 25e14                   => 2500000000000000
+> :decimal (1e-1 + 2e-1)           => 0.30000000000000004
+
+## Math functions
+
+> math.floor 3.7                 => 3
+> math.ceil 3.2                  => 4
+> math.round 2.5                 => 3
+> math.round 2.4                 => 2
+> math.floor -3.2                => -4
+> math.round -2.5                => -3
+> type-of math.round             => :(fn decimal -> int)
+> math.floor 3.7 + math.ceil 0.1 => 4
+
+> abs -5                             => 5
+> abs -3.2                           => 3.2
+> min 3 5                            => 3
+> max 3 5                            => 5
+> min 2.5 1.5                        => 1.5
+> math.sqrt 4e0                      => 2e0
+> math.sqrt 9.0                      => 3
+> math.pow 2e0 3e0                   => 8e0
+> math.pow 2 10                      => 1024
+> math.pow 1.1 2                     => 1.21
+> math.pow 2.0 -1                    => 0.5
+> math.round-to (math.pow 1.05 10) 4 => 1.6289
+> math.gcd 12 18                     => 6
+> math.gcd 7 5                       => 1
+> math.gcd 0 5                       => 5
+> abs "x"                            => error type_mismatch
+
+> type-of abs       => :(fn num -> num)
+> type-of min       => :(fn num num -> num)
+> type-of math.pow  => :(fn num num -> num)
+> type-of math.sqrt => :(fn frac -> frac)
+> type-of math.gcd  => :(fn int int -> int)
+
+> math.sign -4               => -1
+> math.sign 9                => 1
+> math.sign 0                => 0
+> math.sign -2.5             => -1.0
+> math.round-to 2.345 2      => 2.35
+> math.round-to 2.344 2      => 2.34
+> math.round-to -2.345 2     => -2.35
+> math.round-to 1.5 0        => 2
+> show (math.round-to 1.5 2) => "1.50"
+> costs = |Amt| 2.345 1.5
+> costs |> select R = (math.round-to Amt 2) => |R| 2.35 1.50
+> costs |> select S = (math.sign Amt)       => |S| 1 1
+
+> math.ln 1e0                                                => 0e0
+> math.ln 1.0                                                => 0
+> math.exp 0e0                                               => 1e0
+> math.exp 0.0                                               => 1
+> math.log10 100e0                                           => 2e0
+> math.log10 100.0                                           => 2
+> math.sin 0e0                                               => 0e0
+> math.cos 0e0                                               => 1e0
+> math.tan 0e0                                               => 0e0
+> math.atan2 0e0 1e0                                         => 0e0
+> math.ln (math.exp 3e0)                                     => 3e0
+> math.round-to (math.ln (math.exp 3.0)) 6                   => 3.000000
+> |X| 4.0 9.0 |> select R = (math.sqrt X) P = (math.pow X 2) => |R P| 2.0 16.0 3.0 81.0
+
+> math.percentile [10 20 30 40 50] 10    => 14
+> math.percentile [10 20 30 40 50] 50    => 30
+> math.percentile [10 20 30 40 50] 90    => 46
+> [10 20 30 40 50] |> math.percentile 90 => 46
+
+## Refined strings
+
+> alice@example.com                   => alice@example.com
+> first.last+tag@sub.co.uk            => first.last+tag@sub.co.uk
+> https://example.com/path            => https://example.com/path
+> type-of (:url "foo/aa.jpg")         => :url
+> type-of bob@corp.com                => :email
+> type-of https://x.org               => :url
+> alice@x.com == alice@x.com          => true
+> alice@x.com == bob@x.com            => false
+> :email "carol@x.com" == carol@x.com => true
+
+> contacts = |Name Email| Alice alice@corp.com Bob bob@corp.com
+> contacts.Email.1 => bob@corp.com
+> type-of contacts => :|Name = string Email = email|
+
+> a@b              => error invalid_refined_literal
+> :url "no-scheme" => error invalid_refined_literal
+> raw-email = "not-an-email"
+> :email raw-email             => error refined_cast_needs_parse
+> :url (concat "no" "-scheme") => error refined_cast_needs_parse
+
+## Booleans and logic
+
+> 1 == 1                                => true
+> 2 < 3                                 => true
+> 2 >= 3                                => false
+> 1 == 2 or 2 == 2                      => true
+> 1 == 1 and 2 == 3                     => false
+> not (1 == 2)                          => true
+> 1 != 2                                => true
+> 1 != 1                                => false
+> 2 in [1 2 3]                          => true
+> 5 in [1 2 3]                          => false
+> "b" in ["a" "b"]                      => true
+> 2 in []                               => false
+> 1.5 in [1.50]                         => true
+> :int? 1 in [(:int? 1) null]           => true
+> :int? 2 in [(:int? 1) null]           => false
+> null in [(:string? "a") null]         => true
+> :string? "a" in [(:string? "a") null] => true
+> :string? "b" in [(:string? "a") null] => false
+
+`and` and `or` short-circuit, so a left-side guard prevents evaluating a missing value or division by zero on the right.
+
+> missing = :int? null
+> missing != null and missing in [1 2]                            => false
+> false and 1 / 0 > 1                                             => false
+> true or 1 / 0 > 1                                               => true
+> |V| 1 _ 3 |> filter V != null and V in [1 2] |> aggregate count => 1

@@ -1,0 +1,358 @@
+# Document rendering
+
+Prose passthrough, `~`/`~~` literals, `\\(...)` escapes, inline code, markup verbs, HTML structure, test-check rendering, error flow, and document context.
+
+## Prose
+
+> example
+  # A heading
+  Some explaining prose.
+  > 1 + 2
+  =>
+  # A heading
+  Some explaining prose.
+  > 1 + 2
+  3
+
+> example
+  > x + 2
+  hi hi
+  > x = 1
+  =>
+  > x + 2
+  3
+  hi hi
+  > x = 1
+
+A blank line ends a code cell, so a heading after an `if` chain is prose.
+
+> answer = fn yes -> if yes -> "yes" else -> "no"
+
+## After the chain
+
+> answer true => "yes"
+
+## Prose literals
+
+> type-of (~ have fun) => :view
+> type-of (~~ have fun)             => :string
+> type-of (~ greetings (and more)) => :view
+
+> example
+  > n = 3
+  > ~ count is \(n), and \(bold ~ that) is nested
+  =>
+  > n = 3
+  > ~ count is \(n), and \(bold ~ that) is nested
+  count is 3, and that is nested
+
+> example
+  > ~ have fun
+  > ~~ have fun
+  =>
+  > ~ have fun
+  have fun
+  > ~~ have fun
+  "have fun"
+
+> show (~ have fun)     => "have fun"
+> "Note: \(~ have fun)" => "Note: have fun"
+> greet = fn who -> ~ Dear \(who), hello
+> show (greet "Ann")                                       => "Dear Ann, hello"
+> |Name| Ann Bob |> select Name Card = (show (greet Name)) => |Name Card| Ann "Dear Ann, hello" Bob "Dear Bob, hello"
+
+> example
+  > closing = ~
+    Thank you,
+    The office
+
+  > letter = fn who -> ~
+    Dear \(who),
+
+    Welcome.
+
+    \(closing)
+
+  > show closing
+  > show (letter "Ann")
+  > ~ \(closing) (signed)
+  =>
+  > closing = ~
+    Thank you,
+    The office
+
+  > letter = fn who -> ~
+    Dear \(who),
+
+    Welcome.
+
+    \(closing)
+
+  > show closing
+  "Thank you,
+  The office"
+  > show (letter "Ann")
+  "Dear Ann,
+
+  Welcome.
+
+  Thank you,
+  The office"
+  > ~ \(closing) (signed)
+  Thank you,
+  The office (signed)
+
+> to-text (~ Please \(bold ~ read) this)                     => "Please read this"
+> to-html (~ Please \(bold ~ read) this)                     => "Please <b>read</b> this"
+> to-html (~ a < b & \(link "https://kikiai.app?a=1&b=2" ~ c)) => "a &lt; b &amp; <a href=\"https://kikiai.app?a=1&amp;b=2\">c</a>"
+> to-html "one\ntwo"                                         => "one<br>\ntwo"
+> to-html (heading 2 ~ Title)                                => "<h2 style=\"margin:0 0 0.5em\">Title</h2>"
+> to-html (col [(~ a) (italic ~ b)])                         => "<div>a</div><div><i>b</i></div>"
+> to-html (code "py" "x < 1\ny")                             => "<pre style=\"margin:0 0 1em;padding:8px 12px;background:#f6f8fa;overflow:auto\"><code>x &lt; 1\ny</code></pre>"
+
+> greeting = ~ hello there
+> show greeting => "hello there"
+
+## Inline escapes and code spans
+
+> example
+  Double of \(double n) is the answer.
+  > n = 21
+  > double = fn x -> x + x
+  =>
+  Double of 42 is the answer.
+  > n = 21
+  > double = fn x -> x + x
+
+> example
+  Sum \(1 + 2), nested \(double (double 5)), prose \(~ done), text \("hi").
+  > double = fn x -> x + x
+  =>
+  Sum 3, nested 20, prose done, text hi.
+  > double = fn x -> x + x
+
+> example
+  Value \(missing) here.
+  =>
+  error unknown name 'missing'
+  Value \(missing) here.
+
+> example
+  Write \\(1 + 2) to show it literally.
+  Keep \\ unchanged.
+  =>
+  Write \(1 + 2) to show it literally.
+  Keep \\ unchanged.
+
+> example
+  Call `split` on `text`, or use a lone ` backtick.
+  =>
+  Call `split` on `text`, or use a lone ` backtick.
+
+> example html
+  Write `\\()` literally
+  =>
+  <p>Write <code>\()</code> literally</p>
+
+> example html
+  Call `split` now
+  =>
+  <p>Call <code>split</code> now</p>
+
+## Markup verbs
+
+> type-of (bold ~ hi)                           => :view
+> type-of (link "u" ~ click)                    => :view
+> type-of (image (:url "foo/aa.jpg") ~ caption) => :view
+> show (italic ~ note)                          => "note"
+
+> example
+  Please \(bold ~ read this) and open \(link "https://kikiai.app" ~ the docs).
+  =>
+  Please read this and open the docs (https://kikiai.app).
+
+> example
+  A \(callout ~ heads up) note, a \(heading 2 ~ Section), a \(image https://x.dev/p.png ~ photo).
+  =>
+  A heads up note, a Section, a photo (https://x.dev/p.png).
+
+> example
+  Inline \(backtick ~ split) and \(code "python" "print(1)") end.
+  =>
+  Inline split and print(1) end.
+
+> example
+  > code "js" ~~
+    let x = 1
+  =>
+  > code "js" ~~
+    let x = 1
+  let x = 1
+
+> example
+  > s = ~~
+    two
+    lines
+  > s
+  =>
+  > s = ~~
+    two
+    lines
+  > s
+  "two
+  lines"
+
+## HTML document structure
+
+Newlines are significant in Kiki prose: a line break within a paragraph renders as `<br>`.
+
+> example html
+  # Title
+  Some prose
+  across two lines.
+  =>
+  <h1>Title</h1>
+  <p>Some prose<br>across two lines.</p>
+
+> example html
+  - first
+  - second \(1 + 2)
+  =>
+  <ul>
+  <li>first</li>
+  <li>second 3</li>
+  </ul>
+
+> example html
+  - outer
+    continues the item
+    - inner
+  + step
+  =>
+  <ul>
+  <li>outer<br>continues the item<ul>
+  <li>inner</li>
+  </ul>
+  </li>
+  </ul>
+  <ol>
+  <li>step</li>
+  </ol>
+
+> example html
+  - abc
+
+    def
+  - ghi
+  =>
+  <ul>
+  <li><p>abc</p>
+  <p>def</p>
+  </li>
+  <li>ghi</li>
+  </ul>
+
+## Echoed blocks, checks, and errors in flow
+
+> example
+  > -(1 + 2)
+  =>
+  > -(1 + 2)
+  -3
+
+> example
+  > y = (1 + 2)
+  > y
+  =>
+  > y = (1 + 2)
+  > y
+  3
+
+> example
+  > 1 + 2 => 3
+  > true => true
+  =>
+  > 1 + 2 => 3
+  > true => true
+
+> example
+  > 1 + 2 => 4
+  =>
+  > 1 + 2 => 4
+  error test failed: expected 4, got 3
+
+> example
+  > 1.5 + true => error type_mismatch
+  =>
+  > 1.5 + true => error type_mismatch
+
+> example
+  > 1 + 2 => error type_mismatch
+  =>
+  > 1 + 2 => error type_mismatch
+  expected error type_mismatch
+
+> example
+  > 1 / 0 => !div-by-zero
+  =>
+  > 1 / 0 => !div-by-zero
+
+> example
+  > 1 + 2 => !div-by-zero
+  =>
+  > 1 + 2 => !div-by-zero
+  expected effect div-by-zero
+
+> example
+  > x = 1
+  > true + 1
+  hello
+  > x + 2
+  =>
+  > x = 1
+  > true + 1
+  error expected numeric operands: :bool
+  hello
+  > x + 2
+  3
+
+> example
+  > 1 / 0
+  > 2 + 2
+  =>
+  > 1 / 0
+  error unhandled effect 'div-by-zero'
+  > 2 + 2
+  4
+
+> example
+  > seen = 1
+  > seen = 2
+  > seen
+  =>
+  > seen = 1
+  > seen = 2
+  error duplicate definition 'seen'
+  note: first defined here
+  > seen
+  1
+
+## Document context
+
+> set {view = 'app cell = 'result}
+
+> context.view => 'app
+> context.cell => 'result
+
+> (with cell = 'source; context.cell) => 'source
+
+> with {cell = 'both}
+    context.cell => 'both
+
+> context.cell => 'result
+
+> context.timezone                                 => 'local
+> (with timezone = 'utc; context.timezone)         => 'utc
+> (with timezone = "+08:00"; context.timezone)     => 'offset
+> (with timezone = "Asia/Tokyo"; context.timezone) => 'named
+> (with timezone = "UTC"; context.timezone)        => 'utc

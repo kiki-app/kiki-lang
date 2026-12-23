@@ -1,0 +1,78 @@
+# std/dict
+
+Immutable hash-indexed key-value maps (`(dict k v)`). Keys must be equatable; `get`, `has`, and `size` run in O(1), and `set`/`remove`/`merge` return a new dict without mutating the original.
+
+## Creating dicts
+
+Build a dict from parallel lists of keys and values (later entries win on duplicate keys, keeping first-seen key order).
+> export from-lists = :(fn [eq] [a] -> (dict eq a)) native
+> from-lists ["a" "b"] [1 2] |> size => 2
+
+An empty dict, polymorphic in its key and value types.
+> export empty = __empty []
+> __empty = :(fn [a] -> (dict a b)) native
+> empty |> size => 0
+
+Build a dict from a list of `{key value}` records.
+> export from-entries = fn es -> from-lists (es |> map $.key) (es |> map $.value)
+> from-entries [{key = "x" value = 10} {key = "y" value = 20}] |> get "x" => :int? 10
+
+## Querying
+
+The number of entries in a dict.
+> export size = :(fn (dict eq a) -> int) native
+> size (from-lists ["a" "b"] [1 2]) => 2
+
+Whether a dict has no entries.
+> export is-empty = fn d -> size d == 0
+> is-empty empty => true
+
+Whether a dict has at least one entry.
+> export is-non-empty = fn d -> size d > 0
+> is-non-empty empty => false
+
+Whether a dict contains a key.
+> export has = :(fn (dict eq a) eq -> bool) native
+> from-lists ["a" "b"] [1 2] |> has "a" => true
+> from-lists ["a" "b"] [1 2] |> has "z" => false
+
+Look up a key's value, or `null` when absent.
+> export get = :(fn (dict eq a) eq -> a?) native
+> from-lists ["a" "b"] [1 2] |> get "b" => :int? 2
+> from-lists ["a" "b"] [1 2] |> get "z" => null
+
+## Updating
+
+Return a new dict with `key` mapped to `value` (inserting or replacing in place).
+> export set = :(fn (dict eq a) eq a -> (dict eq a)) native
+> empty |> set "a" 1 |> set "b" 2 |> get "a" => :int? 1
+
+Return a new dict without `key` (unchanged if absent).
+> export remove = :(fn (dict eq a) eq -> (dict eq a)) native
+> from-lists ["a" "b"] [1 2] |> remove "a" |> has "a" => false
+
+Return a new dict with entries from `a` overridden by entries from `b`.
+> export merge = :(fn (dict eq a) (dict eq a) -> (dict eq a)) native
+> merge (from-lists ["a" "b"] [1 2]) (from-lists ["b" "c"] [20 30]) |> get "b" => :int? 20
+
+Update the entry at `key` using `f`, seeding with `default` when `key` is absent.
+> export update = fn d k default f -> set d k (f (get d k or-else default))
+> empty |> update "hits" 0 ($ + 1) |> update "hits" 0 ($ + 1) |> get "hits" => :int? 2
+
+## Iterating and transforming
+
+The keys of a dict in insertion order.
+> export keys = :(fn (dict eq a) -> [eq]) native
+> from-lists ["a" "b"] [1 2] |> keys => ["a" "b"]
+
+The values of a dict in insertion order.
+> export values = :(fn (dict eq a) -> [a]) native
+> from-lists ["a" "b"] [1 2] |> values => [1 2]
+
+The entries of a dict as a list of `{key value}` records.
+> export entries = fn d -> list.zip-with (keys d) (values d) {key = $0 value = $1}
+> from-lists ["a" "b"] [1 2] |> entries => [{key = "a" value = 1} {key = "b" value = 2}]
+
+Transform every value in a dict with `f`, keeping keys and order.
+> export map-values = fn d f -> from-lists (keys d) (values d |> map f $)
+> from-lists ["a" "b"] [1 2] |> map-values ($ * 10) |> get "b" => :int? 20

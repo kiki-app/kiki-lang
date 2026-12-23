@@ -1,0 +1,6 @@
+Read a CSV into a typed table, then aggregate and filter it.
+
+> people = :|Name = string Age = int| read-table "test/data/people.csv"
+> average = people |> aggregate avg Age
+> adults = people |> filter Age >= 18 |> select Name
+> main = [(print "average age: \(average)") (print adults)]

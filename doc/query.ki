@@ -1,0 +1,216 @@
+> set {view = 'app cell = 'both}
+
+# Queries
+
+Query verbs transform tables and lists. Pipe a result into the next verb with `|>`.
+
+Start with `filter`, `select`, `extend`, and `sort`. Use `aggregate` and `group` for summaries, `lookup` and `embed` to combine tables, and `reshape` to pivot.
+
+> people = |Name Age| Alice 30 Bob 25
+
+> staff = |Dept   Name   Age|
+           Eng    Alice  30
+           Eng    Bob    25
+           Sales  Cara   30
+           Eng    Dan    25
+
+## Pipelines
+
+Keep short pipelines on one line, or indent each `|>` step on its own line:
+
+> people |> filter Age >= 18 |> select Name
+
+> adult-names = people
+    |> filter Age >= 18
+    |> select Name
+> adult-names
+
+## Select
+
+Keeps named columns and computes new ones (`New = expr`). Later expressions in the same `select` can reference earlier computed columns.
+
+> people |> select Name
+> people |> select Doubled = (Age + Age) Tripled = (Doubled + Age)
+> people |> select D = (Age + Age) |> sort D
+
+A parenthesized expression over one column keeps that column's name without repeating `Name = ...`. Prefix a column with `-` to drop it and keep everything else:
+
+> people |> select Name (Age |> format.number 0 0)
+> people |> select -Age
+
+## Extend
+
+Keeps all existing columns and adds or replaces columns (`Name = expr`). Existing column names replace in place; new names append at the end.
+
+> people |> extend Doubled = (Age + Age) Grown = (Age > 26)
+> people |> extend Age = (Age + 1)
+> people |> extend (Age |> format.number 0 0)
+
+Both `select` (including `-Field` drops) and `extend` also work on single records:
+
+> {Name = "Alice" Age = 30} |> extend Age = (Age + 1)
+> {Name = "Alice" Age = 30} |> select -Age
+
+## Filter
+
+Keeps rows where the condition is true. Combine conditions with `and`, `or`, `not`, `!=`, and `in`.
+
+> people |> filter Age > 26
+> people |> filter Age > 18 and Age < 28
+> people |> filter Name == "Alice"
+
+> cutoff = 26
+> people |> filter not (Age > cutoff)
+> people |> filter Name != "Alice"
+> people |> filter Name in ["Alice" "Cara"]
+
+## Drop null
+
+Drops rows where any listed column is `null` and narrows those columns from `T?` to `T` for downstream steps. On a list of optionals, drops `null` elements.
+
+> bonus = |Name Bonus| Alice 500 Bob _ Cara 250
+> bonus |> drop-null Bonus |> extend Total = (Bonus + 100)
+> [(:int? 1) null (:int? 3)] |> drop-null
+
+## Map
+
+Transforms each element of a table or list and returns a list. Use `$` for the current element when mapping a list.
+
+> people |> map string.to-upper Name
+> [1 2 3] |> map $ * 10
+
+## Sort
+
+Orders rows by one or more columns. Prefix `-` for descending order.
+
+> people |> sort Age
+> people |> sort -Age
+> staff |> sort Dept -Age
+
+## Distinct
+
+Removes duplicate rows or list elements while keeping the first occurrence.
+
+> dups = |Dept Name| Eng Alice Sales Bob Eng Alice Eng Cara
+> dups |> distinct
+
+## Reverse
+
+Reverses the order of a table or list.
+
+> people |> reverse
+
+## Take, drop, and slice
+
+Use `take`, `drop`, and `slice` to keep a window of rows in a pipeline:
+
+> staff |> sort -Age Name |> take 2
+> staff |> sort -Age Name |> drop 1 |> take 2
+> staff |> sort -Age Name |> slice 1 3
+
+## Aggregate
+
+Returns one summary value for the entire table.
+
+> people |> aggregate avg Age
+> people |> aggregate count
+
+Available reducers are `sum`, `count`, `count-distinct`, `avg`, `median`, `min`, `max`, `product`, `all`, `any`, `variance`, and `stddev`; all ignore `null`. `sum`, `product`, `count`, and `count-distinct` return `0` or `1` on empty groups; the others return `null` on optional columns and a zero fallback on empty non-optional columns.
+
+Bare `count` counts rows, `count Age` counts non-null `Age` cells, and `count (Age > 26)` counts matching rows:
+
+> people |> aggregate count (Age > 26)
+
+## Group
+
+Produces one row per distinct group key with summary columns, returning a table you can keep piping.
+
+> staff |> group Dept Total = (sum Age) Oldest = (max Age)
+> staff |> group Dept N = count |> sort -N
+
+Summaries can appear inside expressions such as arithmetic or formats:
+
+> staff |> group Dept Mean = (sum Age / count) Oldest = (max Age |> format.number 1 2)
+
+With no summaries, `group` nests each group's remaining rows into an `inner` table:
+
+> staff |> group Dept
+
+## Flatten
+
+Expands a grouped or embedded `inner` table back into flat rows.
+
+> staff |> group Dept |> flatten
+> staff |> group Dept |> flatten |> filter Age > 25
+
+## Lookup
+
+Adds columns from the first matching row of a right table to each left row. Looked-up columns are optional (`null` when unmatched); add trailing `Col = default` values to fill missing matches in place.
+
+> emps = |Dept   Name|
+          Eng    Dan
+          Eng    Eve
+          Sales  Finn
+          Sales  Grace
+> leads = |Dept  Lead|
+           Eng   Alice
+           Ops   Charlie
+
+> emps |> lookup leads Dept
+> emps |> lookup leads Dept Lead = "Unassigned"
+
+Use `Dept == Region` when key columns have different names, or list multiple conditions for composite keys. Looked-up columns cannot overwrite existing left columns; drop or rename collisions first.
+
+## Embed
+
+Matches rows from two tables by key, attaching an `inner` sub-table of matching right rows to each left row (empty when unmatched).
+
+> depts = |Dept   Lead|
+           Eng    Alice
+           Sales  Bob
+           Ops    Charlie
+
+> depts |> embed emps Dept
+> depts |> embed emps Dept |> select Dept Lead Headcount = (aggregate inner count)
+> depts |> embed emps Dept |> flatten
+
+## Running totals
+
+Keeps every row and adds a running summary in table order. List partition columns before the summary to restart per group.
+
+> ledger = |Account  Day  Amount|
+            A        1    10
+            A        2    -4
+            B        1    5
+            A        3    2
+> ledger |> running Balance = (sum Amount)
+> ledger |> running Account Balance = (sum Amount)
+
+Supported window reducers are `sum`, `count`, `min`, `max`, `avg`, plus `lag` and `lead` (returning `null` past the partition edge). Assigning to an existing column name replaces it in place.
+
+> ledger |> sort Account Day |> running Account Prev = (lag Amount)
+
+## Reshape
+
+Converts between tall (row-oriented) and wide (column-oriented) tables.
+
+> facts = |Dept   Month  Amount|
+           Eng    Jan    10
+           Eng    Feb    12
+           Eng    Jan    9
+           Sales  Jan    7
+           Sales  Feb    8
+
+> facts |> reshape Dept Month.. Amount = (sum Amount)
+
+> wide = |Dept   Jan  Feb|
+          Eng    19   12
+          Sales  7    8
+
+> wide |> reshape Dept Month = [Jan Feb] Amount
+
+`Month..` pivots distinct `Month` values into columns using `sum` for duplicate cells. Naming wide columns in a list stacks them back into `Month` and `Amount` columns. Missing combinations become `null`.
+
+## Where next
+
+- `doc/chart.ki` — turn query results into charts

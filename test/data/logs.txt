@@ -1,0 +1,7 @@
+info boot complete
+warn cache cold
+info request /health
+error payment timeout
+warn cache cold
+info request /checkout
+error payment timeout

@@ -1,0 +1,30 @@
+# Finance and random
+
+> finance = import "std/finance"
+> random = import "std/random"
+
+## Time value of money and cashflows
+
+> math.round-to (finance.compound 1000 0.05 10) 2              => 1628.89
+> math.round-to (finance.real-rate 0.07 0.025) 4               => 0.0439
+> math.round-to (finance.cagr 100 200 10) 4                    => 0.0718
+> math.round-to (finance.fv (0.06 / 12) 120 -500 -10000) 2     => 100133.64
+> math.round-to (finance.pv (0.06 / 12) 360 -1798.65 0) 0      => 300000
+> math.round-to (finance.pmt (0.06 / 12) 360 300000 0) 2       => -1798.65
+> math.round-to (finance.nper (0.06 / 12) -1798.65 300000 0) 0 => 360
+> math.round-to (finance.npv 0.1 [-1000 400 400 400]) 2        => -5.26
+> math.round-to (finance.irr [-1000 400 400 400]) 4            => 0.0970
+
+## Seeded random draws
+
+> u = random.uniforms 7 50
+> length u                  => 50
+> u == random.uniforms 7 50 => true
+
+> n = random.normals 42 100 0.07 0.15
+> length n                             => 100
+> n == random.normals 42 100 0.07 0.15 => true
+
+> idx = random.ints 9 20 0 5
+> length idx                      => 20
+> list.all idx ($ >= 0 and $ < 5) => true

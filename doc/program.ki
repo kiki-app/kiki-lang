@@ -1,0 +1,58 @@
+> set {view = 'app cell = 'both}
+
+# Programs
+
+Ordinary Kiki cells recalculate automatically when their inputs change. Side effects such as writing a file or printing return a `:(task ...)` value that runs only when triggered.
+
+## Tasks
+
+Functions such as `print`, `write-file`, and `io.write-table` return tasks. Use `task expr` to defer any expression explicitly:
+
+> type-of (print "hi")
+> type-of (write-file "out.txt" (io.encode "hi"))
+> type-of (task (print "x"))
+
+Tasks are lazy: their bodies and arguments evaluate only when the task runs, keeping pages with pending writes safe to edit. In the app, a task runs behind a `button` (see `doc/ui.ki`).
+
+## Running a program
+
+`kiki run file.ki` evaluates the document and runs its `main` binding (`main` may be a task, a list of tasks, or a zero-argument function returning tasks):
+
+> say = fn :int n -> if n % 15 == 0 -> "FizzBuzz"
+                     if n % 3 == 0  -> "Fizz"
+                     if n % 5 == 0  -> "Buzz"
+                     else           -> show n
+> main = range 1 21 |> map print (say $)
+
+Program arguments after `--` are available via `io.args` (`!args`). `io.read-line` (`!stdin`) reads one line from standard input (`null` at EOF), and `io.env` (`!env`) reads an environment variable:
+
+> greet = fn ->
+    name = io.read-line or-else "you"
+    print "Hi, \(name)"
+> type-of greet
+
+## Reading and writing files
+
+`io.read-text` (`!read`) reads a file as a string, and `io.read-file` returns raw `:bytes`. File reads are reactive: when the file changes, dependent cells recalculate.
+
+> io.read-text "doc/data/hello.txt"
+> string.lines (io.read-text "doc/data/logs.txt") |> distinct
+
+File writes (`!write`) return tasks and execute only when run:
+
+> backup = write-file "hello-backup.txt" (io.read-file "doc/data/hello.txt")
+> type-of backup
+
+For CSV and JSON tables (`read-table`, `io.write-table`), see `doc/table.ki`.
+
+## Host capabilities
+
+`io.host operation payload` (`!host`) calls a string-in, string-out capability provided by the embedding application. In an ordinary cell it is a reactive query; inside a task it runs as an action when triggered:
+
+> type-of (fn -> io.host "list-repos" "")
+
+Use a standard-library function when one exists instead of calling `io.host` directly.
+
+## Where next
+
+- `std/index.ki` — standard library modules and functions

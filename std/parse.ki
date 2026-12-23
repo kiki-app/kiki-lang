@@ -1,0 +1,55 @@
+# std/parse
+
+Parse strings into typed scalar values. Every parser trims surrounding whitespace and raises `!parse-error` when the input is invalid.
+
+## Numbers and booleans
+
+Parse a base-10 integer.
+> export int = :(fn string -> int !parse-error) native
+> int "42" => 42
+
+Parse a floating-point number.
+> export float = :(fn string -> float !parse-error) native
+> float "3.14" => 3.14e0
+
+Parse an exact decimal number.
+> export decimal = :(fn string -> decimal !parse-error) native
+> decimal "1.50" => 1.50
+
+Parse `true` or `false`.
+> export bool = :(fn string -> bool !parse-error) native
+> bool "true" => true
+
+## Refined strings
+
+Parse and validate an email address.
+> export email = :(fn string -> email !parse-error) native
+> email "bob@corp.com" => bob@corp.com
+
+Parse and validate a URL.
+> export url = :(fn string -> url !parse-error) native
+> url "https://kikiai.app" => https://kikiai.app
+
+## Dates and times
+
+Parse an ISO calendar date.
+> export date = :(fn string -> date !parse-error) native
+> date "2025-06-22" => 2025-06-22
+
+Parse a calendar date matching a pattern using `yyyy`, `yy`, `MMMM`, `MMM`, `MM`, `M`, `dd`, `d`, and literal separators.
+> export date-with = :(fn string string -> date !parse-error) native
+> date-with "03/04/2026" "MM/dd/yyyy"   => 2026-03-04
+> date-with "2026/03/04" "yyyy/MM/dd"   => 2026-03-04
+> date-with "Mar 4, 2026" "MMM d, yyyy" => 2026-03-04
+
+Parse a clock time.
+> export time = :(fn string -> time !parse-error) native
+> time "23:59:59" => 23:59:59
+
+Parse an ISO timestamp.
+> export timestamp = :(fn string -> timestamp !parse-error) native
+> timestamp "2025-12-31T23:59:59" => 2025-12-31T23:59:59
+
+Parse a duration.
+> export duration = :(fn string -> duration !parse-error) native
+> duration "90m" => 1h30m

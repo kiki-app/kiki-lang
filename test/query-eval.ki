@@ -1,0 +1,259 @@
+# Query evaluation
+
+Row polymorphism, helper inlining, natives in row bodies, named relations, row-body effects, and action columns.
+
+> people = |Name Age| Alice 30 Bob 25
+
+## Row polymorphism
+
+> pick-name = fn t -> select t Name
+> type-of (pick-name people)      => :|Name = string|
+> type-of (fn t -> select t Name) => :(fn |Name = a| -> |Name = a|)
+
+> net = fn t -> t |> select Net = ((In or-else 0) - (Out or-else 0))
+> net (|In Out| 5 _ _ 2) => |Net| 5 -2
+
+> footer = fn :string d -> d == "Totals" or d == "Net change" or d == "Closing balance"
+> ledger-rows = fn s -> s
+    |> filter not (footer Date)
+    |> select Date Amount = ((Deposits or-else 0) - (Withdrawals or-else 0))
+> ledger-rows (|Date Deposits Withdrawals| Mon 5 _ Totals 5 1 Tue _ 2) => |Date Amount| Mon 5 Tue -2
+
+> keep-high = fn t lo -> t |> filter Score >= lo
+> hiscores = |Name Score City| A 10 NYC B 90 LA C 60 SF
+> keep-high hiscores 50 => |Name Score City| B 90 LA C 60 SF
+
+> narrow = fn t -> t |> filter Age > 18 |> select Name Age
+> crowd = |Name Age City| Alice 30 NYC Bob 15 LA Carol 25 SF
+> narrow crowd => |Name Age| Alice 30 Carol 25
+
+> tally = fn t -> t |> group Dept n = count
+> staffed = |Name Dept| A eng B eng C ops
+> tally staffed => |Dept n| eng 2 ops 1
+
+> total = fn t -> t |> aggregate sum Score
+> total hiscores => 160
+
+> newest = fn t -> t |> sort -Age
+> newest crowd => |Name Age City| Alice 30 NYC Carol 25 SF Bob 15 LA
+
+Broadcast constants and recursive helpers fall back to per-row evaluation cleanly.
+
+> crowd |> select Name Flag = true => |Name Flag| Alice true Bob true Carol true
+> is-true = fn value -> value == true
+> bool-label = fn value -> if value -> "yes" else -> "no"
+> qualification-flags = |:bool Qualified| true false
+> qualification-flags |> select Qualified Direct = (Qualified == true) ViaFn = (is-true Qualified) Label = (bool-label Qualified) => |Qualified Direct ViaFn Label| true true true yes false false false no
+> fact = fn :int n -> if n < 2 -> 1 else -> n * fact (n - 1)
+> |Name N| A 3 B 4 |> select Name F = (fact N) => |Name F| A 6 B 24
+
+## Helpers, `$`, and conditionals
+
+> people |> map (fn x -> x + 1) => error map_element_unsupported
+
+> count-aged = fn :int k -> people |> filter Age == k |> aggregate count
+> count-aged 30 => 1
+> count-aged 99 => 0
+> count-any = fn k -> people |> filter Age == k |> aggregate count
+> count-any 25 => 1
+
+> grown = fn a -> a > 26
+> raise = fn a -> a + a
+> step = fn a -> raise (raise a)
+> people |> filter grown Age            => |Name Age| Alice 30
+> people |> select Name R = (raise Age) => |Name R| Alice 60 Bob 50
+> people |> aggregate sum (raise Age)   => 110
+> people |> select Name S = (step Age)  => |Name S| Alice 120 Bob 100
+
+> profit = fn revenue cost -> revenue - cost
+> transactions = |Month Product Revenue Cost| Jan Latte 121 100 Jan Cappuccino 88 83 Feb Latte 130 111 Feb Cappuccino 95 90 Mar Latte 135 124 Mar Cappuccino 103 97
+> transactions |> select Month Product Profit = (profit Revenue Cost) => |Month Product Profit| Jan Latte 21 Jan Cappuccino 5 Feb Latte 19 Feb Cappuccino 5 Mar Latte 11 Mar Cappuccino 6
+
+`$` passes the whole row as a record.
+
+> row-total = fn r -> r.a + r.b
+> pairs = |a b| 3 4 1 2
+> pairs |> select a b c = (row-total $) => |a b c| 3 4 7 1 2 3
+> pairs |> filter row-total $ > 4       => |a b| 3 4
+> pairs |> sort (row-total $)           => |a b| 1 2 3 4
+> pairs |> aggregate sum (row-total $)  => 10
+> pairs |> map row-total $              => [7 3]
+> pairs |> map $                        => [{a = 3 b = 4} {a = 1 b = 2}]
+> pairs |> select c = (row-total {a b}) => |c| 7 3
+
+> cutoff = 13 + 13
+> beyond = fn a -> a > cutoff
+> people |> filter beyond Age => |Name Age| Alice 30
+> add-base = fn :int base -> fn :int x -> x + base
+> bump100 = add-base 100
+> people |> select Name B = (bump100 Age) => |Name B| Alice 130 Bob 125
+
+> people |> select Name G = (if Age > 26 -> 1 else -> 0)                  => |Name G| Alice 1 Bob 0
+> people |> select Name A = (if Age > 26 -> Age + 100 else -> Age)        => |Name A| Alice 130 Bob 25
+> people |> filter (if Age > 26 -> Age < 40 else -> false)                => |Name Age| Alice 30
+> people |> select Name T = (if Age > 28 -> 2 if Age > 20 -> 1 else -> 0) => |Name T| Alice 2 Bob 1
+
+Queries inside `if` and `do` blocks keep their columnar lowering.
+
+> adults-only = true
+> (if adults-only -> (people |> filter Age > 26) else -> people) => |Name Age| Alice 30
+> (if adults-only -> (people |> aggregate sum Age) else -> 0)    => 55
+> visible = fn flag -> if flag -> (people |> select Name) else -> people |> select Name
+> visible true => |Name| Alice Bob
+
+> gated = do
+    big = length (people |> filter Age > 26)
+    if big > 0 -> :view (dim "some") else -> dim "none"
+> show gated    => "some"
+> type-of gated => :view
+
+Helpers capturing another cell rebuild their closure at each call site within a row.
+
+> rules-t = |P C| a x
+> seen-t = |P C| a 1 b 2
+> kind = fn rows :string p ->
+    if length (rules-t |> filter P == p) > 0 -> "known"
+    if length (rows |> filter P == p) > 0    -> "seen"
+    else                                     -> "new"
+> label-of = fn rows :string p -> if kind rows p == "new" -> "none" else -> kind rows p
+> seen-t |> select A = (kind seen-t P) B = (kind seen-t P)       => |A B| known known seen seen
+> seen-t |> select K = (kind seen-t P) L = (label-of seen-t P)   => |K L| known known seen seen
+> seen-t |> select L = (label-of seen-t "z") K = (kind seen-t P) => |L K| none known none seen
+
+## Named relations
+
+> one-pipeline = fn :string n ->
+    rows = people |> filter Name == n
+    rows |> aggregate sum Age
+> one-pipeline "Bob" => 25
+
+> two-pipelines = fn :int min ->
+    rows = people |> filter Age >= min
+    doubled = rows |> select D = (Age + Age)
+    length doubled + (rows |> aggregate sum Age)
+> two-pipelines 20 => 57
+
+> mixed-readers = fn :int min ->
+    rows = people |> filter Age >= min |> sort -Age
+    length rows + length (rows |> group Age) + (rows |> filter Age > 26 |> aggregate sum Age)
+> mixed-readers 20 => 34
+
+## Natives in verb bodies
+
+> events = |City When| NYC 2025-06-18 LA 2020-01-15 SF 2023-03-03
+> events |> filter date.year When > 2022 |> select City                      => |City| NYC SF
+> events |> select City Y = (date.year When)                                 => |City Y| NYC 2025 LA 2020 SF 2023
+> events |> filter date.year When > 2022 |> select City Y = (date.year When) => |City Y| NYC 2025 SF 2023
+
+> year-floor = 2022
+> events |> filter date.year When > year-floor |> select City             => |City| NYC SF
+> |Item Price| Coffee 3.70 Tea 2.20 |> select Item F = (math.floor Price) => |Item F| Coffee 3 Tea 2
+
+> bids = |A B| 3 5 8 2
+> bids |> select M = (min A B) => |M| 3 2
+> bids |> select X = (abs -A)  => |X| 3 8
+> bids |> aggregate min A      => 3
+
+> |N| 3 5 |> select W = (:float N)                => |W| 3e0 5e0
+> events |> select Yf = (:float (date.year When)) => |Yf| 2025e0 2020e0 2023e0
+> |W| ab cd |> select D = (concat W W)            => |D| abab cdcd
+
+> events |> select Tag = (if date.year When > 2024 -> 1 else -> 0) => |Tag| 1 0 0
+> events |> select Tag = (if date.year When > 2024 -> 2 if date.year When > 2022 -> 1 else -> 0) => |Tag| 2 0 1
+> events |> filter (if date.year When > 2024 -> true else -> false) |> select City => |City| NYC
+> events |> select City Era = (if date.year When > 2022 -> date.year When else -> 0) => |City Era| NYC 2025 LA 0 SF 2023
+
+> events |> filter date.year When > 2018 and City == "NYC" |> select City => |City| NYC
+> events |> filter City < "M" and date.year When > 2000 |> select City    => |City| LA
+> events |> select City Hit = (City == "SF" or date.year When > 2024)     => |City Hit| NYC true LA false SF true
+
+## Table view and action columns
+
+Button tasks capture input row columns (not earlier projected fields); labels evaluate per row. Buttons, links, and styles live in `view.table`, which returns `:view`.
+
+> view.table people T = (Age + Age) Go = (button "go" (print T))                => error unknown_field
+> show (view.table people T = (Age + Age) Go = (button "go \(T)" (print Name))) => "|T Go| 60 [button go 60] 50 [button go 50]"
+
+> show (people |> view.table Name Late = (if io.today > 2026-01-01 -> "yes" else -> "no") Go = (button "go" (print Name))) => "|Name Late Go| Alice yes [button go] Bob yes [button go]"
+> show (people |> view.table Name Go = (button "go" (print "\(Name) \(io.today)"))) => "|Name Go| Alice [button go] Bob [button go]"
+> day-seen = 2026-03-01
+> show (people |> view.table Name Late = (if day-seen > 2026-01-01 -> "yes" else -> "no") Go = (button "go" (print Name))) => "|Name Late Go| Alice yes [button go] Bob yes [button go]"
+
+> show (view.table people Age V = (button "open \(Name)" (print Name))) => "|Age V| 30 [button open Alice] 25 [button open Bob]"
+> type-of (view.table people Age V = (button "open" (print Name)))      => :view
+
+> as-of = 2026-08-24
+> follow-up = fn stage :date last :decimal value -> if stage == "Won" -> "closed" if value >= 1000 and last + 30d < as-of -> "cold" else -> "fresh"
+> risk-tone = fn risk -> if risk == "cold" -> danger risk if risk == "closed" -> dim risk else -> success risk
+> deals = |Company Stage Value Last| A Won 500 2026-06-01 B Lead 2000 2026-06-01 C Lead 100 2026-08-20
+> show (deals |> view.table Company Stage Value Last Risk = (risk-tone (follow-up Stage Last Value)) Ping = (if Stage == "Won" -> dim "" else -> button "Follow up" (print Company))) => "|Company Stage Value Last Risk Ping| A Won 500 2026-06-01 closed  B Lead 2000 2026-06-01 cold [button Follow up] C Lead 100 2026-08-20 fresh [button Follow up]"
+
+> grade = fn n -> if n >= 30 -> "senior" else -> "junior"
+> who-label = fn name age -> if name == "Alice" -> "\(name) \(grade age)" else -> name
+> show (view.table people Who = (who-label Name Age) Go = (button "Go" (print Name))) => "|Who Go| \"Alice senior\" [button Go] Bob [button Go]"
+
+> type-of (view.table people Name Go = (if Age >= 30 -> success "done" else -> button "Go" (print Name))) => :view
+> show (view.table people Name Go = (if Age >= 30 -> success "done" else -> button "Go" (print Name))) => "|Name Go| Alice done Bob [button Go]"
+> show (view.table people Name Go = (if Age >= 30 -> button "Stop" (print Name) else -> button "Start \(Name)" (print Age))) => "|Name Go| Alice [button Stop] Bob [button Start Bob]"
+> show (people |> sort -Name |> view.table Name Go = (if Age >= 30 -> "a" if Age >= 28 -> "b" else -> button "Go" (print Name))) => "|Name Go| Bob [button Go] Alice a"
+> show (people |> extend Status = (if Age >= 30 -> "top" else -> "low") |> view.table Name Age Standing = (if Status == "top" -> danger Status else -> success Status) Go = (if Status == "top" -> button "Go" (print Name) else -> dim "")) => "|Name Age Standing Go| Alice 30 top [button Go] Bob 25 low "
+
+> pt = :|Name = string Status = string| parse-table "Name,Status\nacme,current\nlab 7,"
+> show (pt |> view.table Name Open = (button "Open" (print Name)) Rename = (button "Rename" (print Name))) => "|Name Open Rename| acme [button Open] [button Rename] \"lab 7\" [button Open] [button Rename]"
+
+## Row-body effects and traps
+
+> example
+  > ratio-of = fn t -> t |> select R = A / B
+  > type-of ratio-of
+  =>
+  > ratio-of = fn t -> t |> select R = A / B
+  > type-of ratio-of
+  :(fn |A = frac B = frac | a| -> |R = frac| !div-by-zero)
+
+> example
+  > floor-param = state 50
+  > above-floor = fn t -> t |> filter Score >= floor-param
+  > type-of above-floor
+  =>
+  > floor-param = state 50
+  > above-floor = fn t -> t |> filter Score >= floor-param
+  > type-of above-floor
+  :(fn |Score = int | a| -> |Score = int | a| !floor-param)
+
+> rates = |A B| 6 2 4 0
+> rates |> select R = A / B => !div-by-zero
+> handle !div-by-zero -> 0
+  rates |> select R = A / B |> aggregate sum R => 0
+> rates |> select R = (handle !div-by-zero -> 0
+    A / B) => |R| 3 0
+
+> scores = |Name Score| A 10 B _
+> scores |> drop-null Score |> extend Next = Score + 1 => |Name Next Score| A 11 10
+> type-of (scores |> drop-null Score)                  => :|Name = string Score = int|
+> |A B C| 1 _ 10 2 5 _ 3 7 30 |> drop-null B C |> extend Sum = (B + C) => |A B C Sum| 3 7 30 37
+> [(:int? 1) null (:int? 3)] |> drop-null              => [1 3]
+> type-of ([(:int? 1) null] |> drop-null)              => :[int]
+> [1 2 3] |> drop-null                                 => [1 2 3]
+> scores |> drop-null Name |> aggregate count          => 2
+> scores |> select Name Next = Score + 1 => !null
+> handle !null -> 0
+  scores |> select Name Next = Score + 1 |> aggregate sum Next => 0
+> scores |> select Name Next = (handle !null -> 0
+    Score + 1) => |Name Next| A 11 B 0
+
+> asks = |Name Score| A 10 B 0
+> handle !ask p -> resume (p + 5)
+  asks |> filter !ask Score > 6 |> map Name => ["A"]
+> handle !ask p -> resume (p * 2)
+  asks |> select Name Doubled = (!ask Score) => |Name Doubled| A 20 B 0
+> handle !ask p -> resume (p + 1)
+  asks |> map !ask Score |> sort $ => [1 11]
+> handle !ask p -> 1 + resume (p + 1)
+  r = asks |> filter Score > 0 |> filter (!ask Score) > 5 |> aggregate count
+  0 => 1
+> rates |> filter B != 0 |> filter A / B > 2 |> aggregate sum (A / B) => 3
+> handle !parse-error -> -1
+  |Raw| "10" "bad" |> select N = (parse.int Raw) |> aggregate sum N => -1
+> |Raw| "10" "bad" |> select N = (handle !parse-error -> 0
+    parse.int Raw) => |N| 10 0

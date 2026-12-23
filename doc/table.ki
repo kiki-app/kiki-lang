@@ -1,0 +1,235 @@
+> set {view = 'app cell = 'both}
+
+# Tables
+
+A table has named columns and ordered rows. Type one directly as a literal or load one from CSV or JSON.
+
+## Creating tables
+
+Start with `|Columns|`, followed by rows. Quote values that contain spaces, and wrap column names with spaces in backticks:
+
+> expenses = |Category  Item         Amount|
+              Food      Lunch        12.50
+              Travel    Train        18.25
+              Food      Coffee       4.75
+              Tools     Notebook     7.00
+              Travel    Taxi         31.40
+              Gift      "Gift card"  30.00
+
+A short table can stay on one line:
+
+> people = |Name Age| Alice 30 Bob 25
+
+> till = |`Net Sales` Qty| 4.50 2 5.00 1
+> till |> select Net = `Net Sales` Qty
+
+## Rows, columns, and cells
+
+Access a column with `.Column`, a zero-based row with `.index`, or a row slice with `a..b` (either bound can be omitted):
+
+> expenses.Amount
+> people.0
+> people.0.Name
+> expenses.0..2
+> expenses.3..
+
+## Table types
+
+Each column has a static type. Inspect a table's type with `type-of`, or annotate a column with `:type` before its name (required for empty tables):
+
+> type-of expenses
+> typed = |:string Name :decimal Amount| Lunch 12.50 Train 18.25
+> empty = |:string Name :int Age|
+> type-of empty
+
+An unannotated column infers its type from its header decorator (`format.money`, `format.date`, `@owner`, etc.) or by majority consensus across rows (ties go to the first row). A row with the wrong cell count or type produces a warning and is skipped so the rest of the table still loads (`Bob` below triggers a warning while `Alice` and `Cara` load):
+
+> signups = |Name   Age|
+             Alice  30
+             Bob
+             Cara   22
+> signups |> aggregate count
+
+## Optional columns
+
+Write `_` in a literal table for a missing (`null`) cell. Optional column types end with `?`.
+
+> maybe = |Name   Age|
+           Alice  _
+           Bob    25
+           Cara   25
+> type-of maybe
+
+Supply a fallback with `or-else`:
+
+> maybe |> select Name Age = (Age or-else 0)
+
+Ordering comparisons (`<`, `<=`, `>`, `>=`) with `null` evaluate to `false`, so `filter` drops those rows. `==` and `!=` compare `null` as a value, and `sort` puts `null` first.
+
+> maybe |> filter Age < 30
+> maybe |> filter Age == null
+
+## Building from records
+
+`table.of` converts a list of records into a read-only table:
+
+> plans = table.of [{Plan = "Free" Seats = 1} {Plan = "Team" Seats = 25}]
+> plans
+
+## Formatting columns
+
+Decorate a column in the header with `|>` to change how it displays without changing its value. The source keeps exact numbers and UTC timestamps while rendered tables show formatted output:
+
+> budget = |Item   (Cost |> format.money "USD")  (Done |> format.check)|
+            Lunch  12.50                         true
+            Train  18.25                         false
+> budget
+> budget |> filter Done
+
+Date, time, and timestamp formats take a pattern: `y`, `yy`, `yyyy`, `M`-`MMMM`, `d`, `dd`, `EEE`/`EEEE` for dates; `H`/`HH` (24-hour), `h`/`hh` (12-hour), `m`/`mm`, `s`/`ss`, `a` (AM/PM) for times. Timestamps display in the reader's time zone:
+
+> log = |Event   (At |> format.timestamp "MMM d, HH:mm")|
+         Deploy  2026-08-02T14:30:00
+         Review  2026-08-03T09:05:00
+> log
+
+Name a format to reuse it across columns, queries, and prose (`std/format.ki` lists all built-in formats):
+
+> usd = format.money "USD"
+> pct = format.percent 1
+> scores = |Name Ratio| Alice 0.625 Bob 0.9
+> scores |> select Name Ratio = (Ratio |> pct)
+
+> total = 1234.5 |> usd
+
+Spent \(total) so far; the receipt reads "\("paid \(total)")".
+
+### Labels
+
+Use `label` to give a column a display header without renaming its identifier. Tables display the label while code, `select`, and lookups still use the column name:
+
+> deals = |Company (LastContact |> label "Last contact")| Acme 2026-07-12
+> deals |> select Company LastContact
+
+### Column controls
+
+Attach UI controls (`choice`, `slider`, `date-picker`, `toggle`, `plain`) to table columns the same way as formats. A `choice` column restricts cells to a fixed list (out-of-set values warn without dropping the row). Formats and controls stack: the format sets display, and the control sets how cells edit (see `doc/ui.ki` for all controls):
+
+> stage = choice ["Idea" "Draft" "Done"]
+> drafts = |Title   (Stage |> stage)|
+            Launch  Draft
+            Recap   Idea
+> drafts
+
+> progress = format.percent 0 |> slider 0 1 0.05
+> due-date = format.date "MMM d" |> date-picker
+> milestones = |Task    (Progress |> progress)  (Due |> due-date)  Done   (Flag |> plain)|
+                Launch  0.625                   2026-08-14         true   false
+                Recap   0.25                    2026-09-30         false  true
+> milestones
+
+## Keys
+
+Mark a table's row-identity column with `@key` so buttons, lookups, or other pages can reference rows reliably:
+
+> kids = |@key Id  Child  Age|
+          a1       Ada    4
+          b2       Bob    3
+> kids |> filter Id == "b2"
+
+Keys are plain text, so they survive copying and exporting. Duplicate keys are both kept and flagged with warnings. `table.insert` generates an eight-character key automatically when you omit a string `@key` column; call `table.new-key` when you need one explicitly:
+
+> table.new-key
+
+## Owners
+
+Mark a row-ownership column with `@owner` (typed as `:email`):
+
+> notes = |@key Id  Title  @owner Author|
+           n1       Hello  ada@example.com
+           n2       Again  bob@example.com
+
+A table can have at most one `@owner` column. Workspace access rules use it to scope `:own` permissions to the signed-in user (see `doc/share.ki`).
+
+## Editing table rows
+
+`table.insert`, `table.update`, and `table.delete` return tasks that edit the literal table when triggered (typically by a `button`):
+
+> users = |Name   Age|
+           Alice  30
+           Bob    16
+           Cara   30
+           Dan    17
+
+> add-users = table.insert users [{Name = "Eve" Age = 28} {Name = "Finn" Age = 19}]
+> delete-non-adults = table.delete users (users |> filter Age < 18 |> select Name)
+> promote = table.update users (users |> filter Name == "Cara") {Age = 31}
+
+`table.selection` returns the rows currently touched by the user's selection:
+
+> delete-selected = table.delete users (table.selection users)
+
+Inserts accept plain values for optional columns and explicit keys when linking related tables:
+
+> visits = |@key Id  Child  :int? Minutes|
+            v1       Ada    _
+> log-visit = fn :string id :int minutes ->
+    table.insert visits [{Id = id Child = "Bob" Minutes = minutes}]
+> add-visit = log-visit "v2" 20
+> finish = table.update visits (visits |> filter Id == "v1") {Minutes = 45}
+
+Queries preserve row provenance, so updating or deleting through a filtered view targets the exact source rows even when two rows have identical values. Displayed tables also stay directly editable through `filter`, `sort`, `select`, and `lookup`; computed columns, looked-up columns, `group`, and `aggregate` results are read-only.
+
+## Table view
+
+`view.table` projects a table as a `:view` with optional per-row buttons or styled status cells:
+
+> grow-up = fn name -> table.update users (users |> filter Name == name) {Age = 18}
+> users
+    |> view.table Name Age
+        Status = (if Age >= 18 -> success "adult" else -> button "Make 18" (grow-up Name))
+
+## Board view
+
+`view.board` displays a table as a `:view` kanban grouped by a `choice` column (one lane per option, one card per row). Dragging a card between lanes updates that row's cell:
+
+> status = choice ["Todo" "Doing" "Done"]
+> tasks = |Task    (Status |> status)  Owner|
+           Design  Doing               Maya
+           Build   Todo                Theo
+> tasks |> view.board Status
+
+Apply `view.board` last: it returns `:view`, so filter and sort the table beforehand.
+
+## Calendar view
+
+`view.calendar` displays a table as a `:view` month grid by a date column (one card per row on its date). Dragging a card to another day updates its date; rows with a `null` date appear in the Unscheduled tray until dragged onto a day:
+
+> short-date = format.date "MMM d"
+> posts = |Title          (Publish |> short-date)|
+           "Launch note"  2026-08-12
+           "Field guide"  2026-08-21
+> posts |> view.calendar Publish
+
+## Reading files
+
+`read-table` loads a CSV or JSON file from the workspace. Without a type annotation, the table displays as read and reports the columns found in the file:
+
+> read-table "doc/data/people.csv"
+
+Write a table type before `read-table` to reference its columns in queries (`editor.use-file-columns` inserts the inferred column types for you):
+
+> roster = :|Name = string Age = int| read-table "doc/data/people.csv"
+> type-of roster
+
+CSV lines with the wrong column count or an unparseable cell produce a warning and are skipped while the rest of the file loads. Missing a column named in the type fails the read. File reads are reactive: when the file changes, dependent cells recalculate.
+
+## Writing files
+
+`io.write-table` creates a task that writes a table as CSV:
+
+> io.write-table "out.csv" people
+
+## Where next
+
+- `doc/query.ki` — filter, transform, join, and summarize tables

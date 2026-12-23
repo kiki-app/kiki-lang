@@ -1,0 +1,40 @@
+# std/option
+
+Helpers for optional (`?`) values.
+
+## Properties
+
+Check whether an optional value is `null`.
+> export is-null = fn x -> x == null
+> is-null (:int? null) => true
+
+Check whether an optional value is non-null.
+> export is-present = fn x -> x != null
+> is-present (:int? 42) => true
+
+## Fallbacks
+
+Return the optional's value, or `fallback` when it is `null`.
+> export default = fn :a? x :a fallback -> x or-else fallback
+> default (:int? null) 10 => 10
+> default (:int? 3) 10    => 3
+
+Return the first optional when present, or the fallback optional.
+> export coalesce = fn :a? x :a? fallback -> x or-else fallback
+> coalesce (:int? null) (:int? 7) => :int? 7
+
+## Transforming
+
+Apply `f` when `x` is present, or return `fallback` when `x` is `null`.
+> export map-or = fn :a? x :b fallback :(fn a -> b) f ->
+    handle !null -> fallback
+    f x
+> (:int? 4) |> map-or 0 (fn n -> n + 1)    => 5
+> (:int? null) |> map-or 0 (fn n -> n + 1) => 0
+
+Apply `f` (which itself returns an optional) when `x` is present.
+> export and-then = fn :a? x :(fn a -> b?) f ->
+    handle !null -> null
+    f x
+> (:int? 3) |> and-then (fn n -> if n > 0 -> :int? (n * 2) else -> null)    => :int? 6
+> (:int? null) |> and-then (fn n -> if n > 0 -> :int? (n * 2) else -> null) => null

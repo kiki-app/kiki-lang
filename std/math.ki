@@ -1,0 +1,124 @@
+# std/math
+
+Numeric functions, rounding, powers, trigonometry, and percentiles (`abs`, `min`, and `max` are also available without a prefix).
+
+## Constants
+
+The ratio of a circle's circumference to its diameter.
+> export pi = 3.141592653589793
+
+## Magnitude and bounds
+
+Return the absolute value of a number.
+> export abs = :(fn num -> num) native
+> abs -5 => 5
+
+Return the smaller of two numbers.
+> export min = :(fn num num -> num) native
+> min 3 7 => 3
+
+Return the larger of two numbers.
+> export max = :(fn num num -> num) native
+> max 3 7 => 7
+
+Clamp `x` between `low` and `high`.
+> export clamp = fn x low high -> min (max x low) high
+> clamp 15 0 10 => 10
+
+Return the sign of a number (`-1`, `0`, or `1`) in the operand's type.
+> export sign = :(fn num -> num) native
+> sign -4 => -1
+
+## Powers and logarithms
+
+Return the square root of a decimal or float.
+> export sqrt = :(fn frac -> frac) native
+> sqrt 9.0 => 3
+
+Raise a number to a power (exact for small integer powers; decimals and floats support fractional exponents).
+> export pow = :(fn num num -> num) native
+> pow 2 10  => 1024
+> pow 1.1 2 => 1.21
+
+Return the natural logarithm of a decimal or float.
+> export ln = :(fn frac -> frac) native
+> ln 1.0 => 0
+
+Return `e` raised to a decimal or float power.
+> export exp = :(fn frac -> frac) native
+> exp 0.0 => 1
+
+Return the base-10 logarithm of a decimal or float.
+> export log10 = :(fn frac -> frac) native
+> log10 100.0 => 2
+
+## Trigonometry
+
+Return the sine of a float angle in radians.
+> export sin = :(fn float -> float) native
+> sin 0.0e0 => 0.0e0
+
+Return the cosine of a float angle in radians.
+> export cos = :(fn float -> float) native
+> cos 0.0e0 => 1.0e0
+
+Return the tangent of a float angle in radians.
+> export tan = :(fn float -> float) native
+> tan 0.0e0 => 0.0e0
+
+Return the angle in radians of the vector `(x, y)`, measured from the positive `x` axis.
+> export atan2 = :(fn float float -> float) native
+> atan2 0.0e0 1.0e0 => 0.0e0
+
+## Integer arithmetic
+
+Integer division, truncating toward zero (use `/` for decimal division).
+> export div = :(fn int int -> int !div-by-zero) native
+> div 7 2 => 3
+
+Return the greatest common divisor of two integers.
+> export gcd = :(fn int int -> int) native
+> gcd 12 8 => 4
+
+## Rounding
+
+Return the greatest integer not greater than a decimal.
+> export floor = :(fn decimal -> int) native
+> floor 2.1  => 2
+> floor -2.2 => -3
+
+Return the least integer not less than a decimal.
+> export ceil = :(fn decimal -> int) native
+> ceil 2.1  => 3
+> ceil -2.1 => -2
+
+Return the nearest integer to a decimal (ties away from zero).
+> export round = :(fn decimal -> int) native
+> round 2.1  => 2
+> round -2.1 => -2
+
+Round a decimal to `n` fractional digits (ties away from zero), keeping `n` digits when they fit.
+> export round-to = :(fn decimal int -> decimal) native
+> round-to 2.345 2 => 2.35
+
+## Statistics
+
+Linear-interpolated percentile (`0`-`100`) of a list of decimals; returns `0` for an empty list.
+> export percentile = fn :[decimal] xs :decimal p ->
+    n = length xs
+    if n == 0 -> 0.0
+    else ->
+      s = xs |> sort
+      pos = clamp p 0 100 / 100 * (n - 1)
+      lo = floor pos
+      hi = ceil pos
+      frac = pos - lo
+      a = nth-decimal lo s
+      b = nth-decimal hi s
+      a + (b - a) * frac
+> nth-decimal = fn :int i [x | xs] -> if i <= 0 -> x else -> nth-decimal (i - 1) xs
+                fn _ []            -> 0.0
+> percentile [10 20 30 40 50] 50  => 30
+> percentile [10 20 30 40 50] 10  => 14
+> percentile [10 20 30 40 50] 90  => 46
+> percentile [1.0 2.0 3.0 4.0] 50 => 2.5

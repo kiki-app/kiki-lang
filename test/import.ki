@@ -1,0 +1,47 @@
+# Imports
+
+## Relative and workspace paths
+
+> greeting = import "test/modules/greeting"
+> greeting.greet "Ada" => "Hello, Ada!"
+> local = import "./modules/greeting"
+> local.greet "Bo" => "Hello, Bo!"
+> above = import "../test/modules/greeting"
+> above.greet "Cy"                                    => "Hello, Cy!"
+> greeting.planets |> filter Moons > 1 |> select Name => |Name| Mars
+
+## Imported types
+
+> p-row = greeting.planet-row
+> branded = :greeting.planet-row (|Name Moons| Venus 0)
+> type-of branded => :greeting.planet-row
+> count-moons = fn :p-row t -> t |> aggregate sum Moons
+> count-moons branded                                   => 0
+> count-moons (:p-row (|Name Moons| Phobos 1 Deimos 1)) => 2
+
+> pair-val = :(greeting.pair int string) {first = 7 second = "ok"}
+> type-of pair-val => :(greeting.pair int string)
+> pair-val.first   => 7
+> pair-val.second  => "ok"
+
+> sum-tree = fn :(greeting.tree int) ('leaf n)              -> n
+             fn :(greeting.tree int) ('branch {left right}) -> sum-tree left + sum-tree right
+> sum-tree greeting.sample-tree             => 7
+> sum-tree (:(greeting.tree int) ('leaf 9)) => 9
+
+## Explicit std imports
+
+> s-mod = import "std/string"
+> m-mod = import "std/math"
+> l-mod = import "std/list"
+> d-mod = import "std/date"
+> p-mod = import "std/parse"
+> io-mod = import "std/io"
+> tbl-mod = import "std/table"
+> s-mod.trim "  hi  "                               => "hi"
+> m-mod.pow 2e0 3e0                                 => 8e0
+> length (l-mod.range 0 4)                          => 4
+> d-mod.month 2025-06-18                            => 6
+> p-mod.time "12:00"                                => 12:00:00
+> io-mod.size (io-mod.encode "data")                => 4
+> string.lines (io.decode (tbl-mod.to-csv (|A| 1))) => ["A" "1"]

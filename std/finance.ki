@@ -1,0 +1,89 @@
+# std/finance
+
+Time-value-of-money, compounding, and cashflow math in exact decimals. Import this module explicitly (`import "std/finance"`).
+
+TVM functions (`fv`, `pv`, `pmt`, `nper`) follow the standard cashflow sign convention: money paid out is negative, money received is positive.
+
+## Compounding and rates
+
+Compound `principal` at `rate` per period for `periods` periods.
+> export compound = fn :decimal principal :decimal rate :decimal periods ->
+    principal * math.pow (1 + rate) periods
+> math.round-to (compound 1000 0.05 10) 2 => 1628.89
+
+Inflation-adjusted real rate of return using the Fisher equation: `(1 + nominal) / (1 + inflation) - 1`.
+> export real-rate = fn :decimal nominal :decimal inflation ->
+    (1 + nominal) / (1 + inflation) - 1
+> math.round-to (real-rate 0.07 0.025) 4 => 0.0439
+
+Compound annual growth rate from `start` to `end` over `periods` periods.
+> export cagr = fn :decimal start :decimal end :decimal periods ->
+    math.pow (end / start) (1 / periods) - 1
+> math.round-to (cagr 100 200 10) 4 => 0.0718
+
+## Time value of money
+
+Future value of an investment given per-period `rate`, number of `periods`, per-period `payment`, and present value `present`.
+> export fv = fn :decimal rate :decimal periods :decimal payment :decimal present ->
+    if rate == 0 -> -(present + payment * periods)
+    else ->
+      factor = math.pow (1 + rate) periods
+      -(present * factor + payment * (factor - 1) / rate)
+> math.round-to (fv (0.06 / 12) 120 -500 -10000) 2 => 100133.64
+> math.round-to (fv 0 12 -100 -1000) 2             => 2200.00
+
+Present value of a series of `payment`s and a final `future` value discounted at `rate` over `periods`.
+> export pv = fn :decimal rate :decimal periods :decimal payment :decimal future ->
+    if rate == 0 -> -(future + payment * periods)
+    else ->
+      factor = math.pow (1 + rate) periods
+      -(future + payment * (factor - 1) / rate) / factor
+> math.round-to (pv (0.06 / 12) 360 -1798.65 0) 0 => 300000
+
+Periodic payment for a loan or savings goal (e.g. monthly mortgage payment for `present = 300000`, `future = 0`).
+> export pmt = fn :decimal rate :decimal periods :decimal present :decimal future ->
+    if rate == 0 -> -(present + future) / periods
+    else ->
+      factor = math.pow (1 + rate) periods
+      -(present * factor + future) * rate / (factor - 1)
+> math.round-to (pmt (0.06 / 12) 360 300000 0) 2 => -1798.65
+> math.round-to (pmt 0 12 1200 0) 2              => -100.00
+
+Number of periods required to go from `present` to `future` with periodic `payment` at `rate`.
+> export nper = fn :decimal rate :decimal payment :decimal present :decimal future ->
+    if rate == 0 -> -(present + future) / payment
+    else ->
+      num = (payment - future * rate) / (payment + present * rate)
+      math.ln num / math.ln (1 + rate)
+> math.round-to (nper (0.06 / 12) -1798.65 300000 0) 0 => 360
+
+## Cashflows
+
+Net present value of `cashflows` discounted at `rate` per period, starting at period 0 (so `cashflows.0` is undiscounted and `npv (irr cfs) cfs == 0`).
+> export npv = fn :decimal rate :[decimal] cashflows ->
+    npv-go rate 0 cashflows 0.0
+> npv-go = fn :decimal rate :int t [cf | rest] :decimal acc ->
+    disc = math.pow (1 + rate) t
+    npv-go rate (t + 1) rest (acc + cf / disc)
+           fn _ _ [] :decimal acc -> acc
+> math.round-to (npv 0.1 [-1000 400 400 400]) 2 => -5.26
+
+Internal rate of return of `cashflows` (period 0 first), solved by bisection on `[-0.99, 10.0]` and rounded to 6 decimal places.
+> export irr = fn :[decimal] cashflows ->
+    fs = cashflows |> map (fn :decimal c -> :float c) $
+    irr-bisect fs -0.99e0 10.0e0 60
+> npv-f = fn :float rate :int t [cf | rest] :float acc ->
+    disc = math.pow (1.0e0 + rate) (:float t)
+    npv-f rate (t + 1) rest (acc + cf / disc)
+          fn _ _ [] :float acc -> acc
+> irr-bisect = fn :[float] cfs :float lo :float hi :int iter ->
+    mid = (lo + hi) / 2.0e0
+    if iter <= 0 or hi - lo <= 1.0e-9 -> math.round-to (:decimal mid) 6
+    else ->
+      v-lo = npv-f lo 0 cfs 0.0e0
+      v-mid = npv-f mid 0 cfs 0.0e0
+      if v-mid == 0.0e0                                                   -> math.round-to (:decimal mid) 6
+      if v-lo > 0.0e0 and v-mid > 0.0e0 or v-lo < 0.0e0 and v-mid < 0.0e0 -> irr-bisect cfs mid hi (iter - 1)
+      else                                                                -> irr-bisect cfs lo mid (iter - 1)
+> math.round-to (irr [-1000 400 400 400]) 4 => 0.0970
+> math.round-to (irr [-100000 8000 8000 8000 8000 8000 8000 8000 8000 8000 148000]) 4 => 0.1046

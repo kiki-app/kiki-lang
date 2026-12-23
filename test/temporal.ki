@@ -1,0 +1,112 @@
+# Temporal values
+
+## Literals and arithmetic
+
+> 2025-12-31                  => 2025-12-31
+> 23:59:59                    => 23:59:59
+> 12:00                       => 12:00:00
+> 2025-12-31T23:59:59         => 2025-12-31T23:59:59
+> 3h30m                       => 3h30m
+> 90m                         => 1h30m
+> type-of 2025-12-31          => :date
+> type-of 23:59:59            => :time
+> type-of 2025-12-31T00:00:00 => :timestamp
+> type-of 3h30m               => :duration
+
+> 2025-01-10 - 2025-01-01                   => 9d
+> duration.days (2025-01-10 - 2025-01-01)   => 9
+> duration.days 36h                         => 1
+> duration.hours -36h                       => -36
+> duration.hours -8h                        => -8
+> duration.minutes 1h30m                    => 90
+> 2025-01-01 + 3d                           => 2025-01-04
+> 2025-01-01 + 36h                          => 2025-01-02
+> 12:00:00 - 09:30:00                       => 2h30m
+> 23:00:00 + 2h                             => 01:00:00
+> 2025-01-01T00:00:00 + 90m                 => 2025-01-01T01:30:00
+> 2026-11-12T15:25:00 + -8h                 => 2026-11-12T07:25:00
+> 2025-01-01T12:00:00 - 2025-01-01T00:00:00 => 12h
+> 2025-01-01 + 06:30:00                     => 2025-01-01T06:30:00
+> 1h + 30m                                  => 1h30m
+> 3h * 2                                    => 6h
+
+> 2025-01-01 < 2025-12-31 => true
+> 23:00:00 > 09:00:00     => true
+> 1h == 60m               => true
+> 2025-01-01 + 2025-01-02 => error unsupported_binary_operator
+
+## Date and clock helpers
+
+Weekday uses 0 for Monday and 6 for Sunday; `add-months`/`add-years` clamp to the target month's length.
+
+> date.year 2025-06-18    => 2025
+> date.month 2025-06-18   => 6
+> date.day 2025-06-18     => 18
+> date.weekday 2025-06-18 => 2
+> type-of date.year       => :(fn date -> int)
+> date.year 2000-02-29    => 2000
+> date.day 2000-02-29     => 29
+
+> date.of 2025 6 22       => 2025-06-22
+> date.of 2025 2 31       => !parse-error
+> parse.date "2024-02-29" => 2024-02-29
+> parse.date "2023-02-29" => !parse-error
+> 2025-02-31              => error invalid_temporal_literal
+
+> date.add-days 2025-01-31 1                => 2025-02-01
+> date.add-days 2025-01-01 -1               => 2024-12-31
+> date.add-months 2025-01-31 1              => 2025-02-28
+> date.add-months 2024-01-31 1              => 2024-02-29
+> date.add-months 2025-01-15 -2             => 2024-11-15
+> date.add-years 2024-02-29 1               => 2025-02-28
+> date.add-years 2020-06-15 5               => 2025-06-15
+> date.add-workdays 2026-11-02 5            => 2026-11-09
+> date.add-workdays 2026-11-06 1            => 2026-11-09
+> date.add-workdays 2026-11-07 1            => 2026-11-09
+> date.add-workdays 2026-11-09 -1           => 2026-11-06
+> date.add-workdays 2026-11-09 0            => 2026-11-09
+> date.months-between 2023-03-02 2026-09-01 => 41
+> date.months-between 2023-09-02 2026-09-01 => 35
+> date.months-between 2026-09-01 2023-03-02 => -41
+
+> date.week-start 2025-06-18    => 2025-06-16
+> date.week-start 2025-06-16    => 2025-06-16
+> date.week-start 2025-06-22    => 2025-06-16
+> date.quarter 2025-06-18       => 2
+> date.quarter 2025-12-01       => 4
+> date.days-in-month 2024-02-10 => 29
+> date.days-in-month 2025-02-10 => 28
+> date.month-start 2025-06-18   => 2025-06-01
+> date.month-end 2024-02-10     => 2024-02-29
+
+> time.hour 14:30:25               => 14
+> time.minute 14:30:25             => 30
+> time.second 14:30:25             => 25
+> time.date-of 2025-12-31T23:59:59 => 2025-12-31
+> time.time-of 2025-12-31T23:59:59 => 23:59:59
+
+## Tables and queries
+
+> events = |Name When| Launch 2025-01-01 Review 2025-06-15
+> events.When.1  => 2025-06-15
+> type-of events => :|Name = string When = date|
+
+> logs = |Event At| Start 2025-01-01T09:00:00 End 2025-01-01T17:30:00
+> logs.At.1    => 2025-01-01T17:30:00
+> type-of logs => :|Event = string At = timestamp|
+
+> quarters = |D| 2025-01-31 2024-02-10
+> quarters |> select E = (date.month-end D)                 => |E| 2025-01-31 2024-02-29
+> quarters |> select Q = (date.quarter D)                   => |Q| 1 1
+> quarters |> select W = (date.add-workdays D 1)            => |W| 2025-02-03 2024-02-12
+> quarters |> select M = (date.months-between D 2026-02-10) => |M| 12 24
+
+> city-events = |City When| NYC 2025-06-18 LA 2020-01-15 SF 2023-03-03
+> city-events |> filter date.year When > 2022 |> select City => |City| NYC SF
+> city-events |> select City Y = (date.year When)            => |City Y| NYC 2025 LA 2020 SF 2023
+
+> dated = |Name When| Launch 2025-01-01 Review 2025-06-15 Audit 2025-02-01
+> dated |> filter When - 2025-01-01 > 20d |> select Name => |Name| Review Audit
+> dated |> sort (When - 2025-01-01) |> select Name       => |Name| Launch Audit Review
+> dated |> aggregate max (When - 2025-01-01)             => 165d
+> dated |> group Name latest = (max (When - 2025-01-01)) |> filter latest > 20d |> select Name => |Name| Audit Review

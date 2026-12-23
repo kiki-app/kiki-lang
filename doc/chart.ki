@@ -1,0 +1,193 @@
+> set {view = 'app cell = 'both}
+
+# Charts
+
+Pipe any table into a `chart.<mark>` verb to plot it. Shape or summarize the table with queries first, then pass it to a chart.
+
+> sales = |Month  Region  Product     Revenue  Cost  Units|
+           Jan    West    Latte       120      70    12
+           Jan    East    Latte       90       55    9
+           Feb    West    Latte       160      95    15
+           Feb    East    Latte       110      64    11
+           Mar    West    Latte       180      105   16
+           Mar    East    Latte       140      80    13
+           Jan    West    Cappuccino  80       52    7
+           Feb    West    Cappuccino  100      60    8
+           Mar    West    Cappuccino  130      78    10
+
+## Chart
+
+Prepare the table, then pipe it to `chart.<mark>` (such as `chart.bar` or `chart.line`) with `x` and `y` columns:
+
+> by-month = sales |> group Month Revenue = (sum Revenue) Cost = (sum Cost)
+> by-month |> chart.bar x = Month y = Revenue
+
+When a table has exactly one numeric column and one non-numeric column, `x` and `y` can be omitted:
+
+> by-month |> select Month Revenue |> chart.line
+
+A chart is an ordinary `:chart` value that can be named, passed to functions, or placed inside layouts:
+
+> revenue-chart = by-month |> chart.line x = Month y = Revenue
+> type-of revenue-chart
+
+## Channels
+
+Channels map table columns to visual properties:
+
+- `x` and `y`: horizontal and vertical axes.
+- `color`: splits series by color and adds a legend.
+- `size`: scales point size.
+- `text`: adds labels and tooltip details.
+- `y1` and `y2`: lower and upper bounds of a band.
+- `facet`, `x-facet`, and `y-facet`: split data into small multiples.
+
+> sales |> chart.bar x = Month y = Revenue color = Region
+
+Use `facet` for stacked panels, or `x-facet` and `y-facet` for a grid:
+
+> sales |> chart.bar x = Month y = Revenue facet = Region height = 520
+
+## Categories and trends
+
+Use bars for categories, lines or areas for trends, and points for scatter plots.
+
+### Bar
+
+`chart.bar` plots categorical bars; add `color`, `stack = true`, or `orient = "horizontal"` for grouped or stacked bars.
+
+> sales |> chart.bar x = Revenue y = Region color = Product stack = true orient = "horizontal"
+
+### Line
+
+`chart.line` connects points in sequence for trends over time.
+
+> sales |> group Month Region Revenue = (sum Revenue) |> chart.line x = Month y = Revenue color = Region
+
+### Area
+
+`chart.area` draws a filled line series; set `opacity` to keep the fill light.
+
+> by-month |> chart.area x = Month y = Revenue opacity = 0.35
+
+### Point
+
+`chart.point` plots scatter charts with optional `color`, `size`, and `text` channels.
+
+> sales |> chart.point x = Cost y = Revenue color = Region size = Units text = Product
+
+## Distributions
+
+> scores = |Cohort  Score|
+            A       48
+            A       52
+            A       57
+            A       62
+            A       69
+            B       55
+            B       60
+            B       66
+            B       71
+            B       78
+
+### Histogram
+
+`chart.histogram` bins a numeric or duration column and counts rows per bin.
+
+> scores |> chart.histogram x = Score bins = 6
+
+### Density
+
+`chart.density` plots a smoothed distribution curve; tune `bandwidth` and split groups with `color`.
+
+> scores |> chart.density x = Score color = Cohort bandwidth = 4
+
+### Box
+
+`chart.box` summarizes median, quartiles, and range for a numeric column, optionally grouped by `x`.
+
+> scores |> chart.box x = Cohort y = Score
+
+## Grids and pies
+
+### Heatmap
+
+`chart.heatmap` colors a 2D grid of categorical axes by a numeric `color` column.
+
+> matrix = |Region  Product     Revenue|
+            West    Latte       460
+            West    Cappuccino  310
+            East    Latte       340
+            East    Cappuccino  180
+            North   Latte       290
+            North   Cappuccino  210
+
+> matrix |> chart.heatmap x = Product y = Region color = Revenue text = Revenue
+
+### Pie
+
+`chart.pie` plots part-to-whole slices for a small set of categories.
+
+> sales |> group Product Revenue = (sum Revenue) |> chart.pie x = Product y = Revenue
+
+## Ranges, references, and layers
+
+> forecast = |Month  Low  High  Actual  Target|
+              Jan    80   120   100     105
+              Feb    95   150   132     130
+              Mar    110  170   148     155
+              Apr    125  190   176     180
+
+### Band
+
+`chart.band` fills the interval between `y1` and `y2`.
+
+> forecast |> chart.band x = Month y1 = Low y2 = High opacity = 0.8
+
+### Compose
+
+`chart.compose` layers multiple marks over shared axes. Indent each layer inside the body and wrap chart-wide options in parentheses (or keep short compositions inline):
+
+> forecast |> chart.compose
+    band x = Month y1 = Low y2 = High opacity = 0.8
+    line x = Month y = Actual
+    point x = Month y = Actual text = Actual
+    rule y = 150
+    (title = "Actual revenue with forecast range")
+    (caption = "Shaded band shows low-to-high forecast.")
+    (height = 340)
+
+> by-month |> chart.compose (bar x = Month y = Revenue) (line x = Month y = Cost) (rule y = 300)
+
+### Rule
+
+`chart.rule` draws a horizontal or vertical reference line at a literal, column, or variable, with an optional `label`.
+
+> target = 140
+> forecast |> chart.compose (line x = Month y = Actual) (rule y = target label = "Goal")
+
+## Options
+
+Options configure chart appearance without modifying the data:
+
+- `title`, `subtitle`, and `caption`: header and footer text.
+- `palette`: heatmap color ramp (`"sequential"`, `"diverging"`, `"warm"`, or `"cool"`).
+- `width` and `height`: preferred dimensions in pixels.
+- `legend = false`: hide the legend.
+- `x-label` and `y-label`: override axis titles.
+- `x-min`, `x-max`, `y-min`, and `y-max`: explicit numeric axis bounds.
+- `stack`, `orient`, `bins`, `bandwidth`, and `opacity`: mark-specific tuning.
+
+Axis ticks and tooltips automatically inherit column formats from the source table.
+
+### Caption
+
+`caption` adds a note below a chart (wrap it in parentheses inside `chart.compose`):
+
+> by-month
+    |> chart.bar x = Month y = Revenue
+        caption = "Total monthly revenue across regions."
+
+## Where next
+
+- `doc/ui.ki` — interactive controls, forms, buttons, and layouts

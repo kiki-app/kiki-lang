@@ -1,0 +1,117 @@
+# Pattern matching
+
+## List patterns
+
+> len = fn [] -> 0 fn [x | xs] -> 1 + len xs
+> len [10 20 30] => 3
+> len []         => 0
+> type-of len    => :(fn [a] -> num)
+
+> sum = fn [] acc -> acc fn [x | xs] acc -> sum xs (acc + x)
+> sum [1 2 3 4] 0 => 10
+
+> second = fn [_ b | _] -> b fn other -> 0
+> second [7 8 9] => 8
+
+> exact = fn [a b] -> a * b fn other -> 0
+> exact [4 5]   => 20
+> exact [4 5 6] => 0
+
+> multiline-head = fn [
+    x
+  | _
+  ] -> x fn _ -> 0
+> multiline-head [7 8] => 7
+
+> kind = fn [0 | _] -> "zero" fn [_ | _] -> "other" fn [] -> "empty"
+> kind [0 1] => "zero"
+> kind [9 1] => "other"
+> kind []    => "empty"
+
+> total = fn [] -> 0 fn [{amount = a} | rest] -> a + total rest
+> total [{amount = 3} {amount = 4}] => 7
+
+> first-of = fn [x | _] -> x fn [] -> 0
+> first-of [42 43] => 42
+
+## Clauses, guards, and records
+
+> paint = fn 'red   -> 1
+          fn 'green -> 2
+          fn 'blue  -> 3
+> paint 'green => 2
+
+> area-of = fn 'circle r -> r * r
+            fn 'square s -> s
+> area-of ('circle 3) => 9
+> area-of ('square 5) => 5
+
+> pick = fn 'red -> 1
+         fn _    -> 0
+> pick 'red   => 1
+> pick 'green => 0
+> typed-ignore = fn :int _ -> 1
+> typed-ignore 42 => 1
+
+> add-opt = fn 'some x 'some y -> 'some (x + y)
+            fn _ _             -> 'none
+> add-opt ('some 3) ('some 4) => 'some 7
+> add-opt ('some 3) 'none     => 'none
+
+> sign = fn :int n if n < 0  -> -1
+         fn :int n if n == 0 -> 0
+         fn :int n           -> 1
+> sign 5  => 1
+> sign -5 => -1
+> sign 0  => 0
+
+> unwrap2 = fn 'some ('some x) -> x
+            fn _               -> 0
+> unwrap2 ('some ('some 7)) => 7
+> unwrap2 ('some 'none)     => 0
+
+> fizz = fn 0 -> 1
+         fn n -> n * 2
+> fizz 0 => 1
+> fizz 5 => 10
+
+> multiline-box-area = fn {
+    w
+    h
+  } -> w * h
+> multiline-box-area {w = 5 h = 6} => 30
+
+> example
+  > only-12 = fn 1 -> 10
+              fn 2 -> 20
+  =>
+  > only-12 = fn 1 -> 10
+              fn 2 -> 20
+  error clauses are not exhaustive: add a catch-all clause
+
+## Inline matching
+
+> shape = :(one-of circle = int square = int)
+> (:shape ('circle 3)
+    |> fn 'circle r -> r * r
+       fn 'square s -> s) => 9
+
+> (2 |> fn 1 -> "one"
+        fn 2 -> "two"
+        fn _ -> "other") => "two"
+
+> (fn 0 0 -> "both"
+   fn 0 _ -> "first"
+   fn _ _ -> "other") 0 1 => "first"
+
+> 0 |> (fn 0 0 -> "both"
+        fn 0 _ -> "first"
+        fn _ _ -> "other") 1 => "first"
+
+> |Code| "a" "b" "c" |> select Code Rank = (Code |> fn "a" -> 1
+                                                    fn "b" -> 2
+                                                    fn _   -> 3) => |Code Rank| a 1 b 2 c 3
+
+> closed-one = 'circle 3
+> (closed-one |> fn 'circle r -> r * r
+                 fn 'square s -> s) => error type_mismatch

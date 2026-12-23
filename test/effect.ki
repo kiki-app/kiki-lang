@@ -1,0 +1,249 @@
+# Effects
+
+## Performing and handling
+
+> handle !ask p -> resume (p + 1)
+  !ask 10 + !ask 20 => 32
+
+> add-noise = fn x -> !my-error 1 + x
+> handle !my-error p -> resume (p + 10)
+  add-noise 5 => 16
+> type-of add-noise => :(fn num -> num !my-error)
+
+A handler that does not call `resume` aborts the handled expression and returns its own value.
+
+> handle !oops -> 99
+  !oops 1 + 5 => 99
+
+> handle
+    !div-by-zero -> 0
+  10 / 0 => 0
+
+## Resuming
+
+Continuations are one-shot: each perform in the handled body suspends and can be resumed once, wrapping the remainder of the computation; calling `resume` twice on the same continuation or capturing it in a closure is an error.
+
+> handle !yield v -> resume (v * 2)
+  !yield 3 + !yield 4 => 14
+
+> handle !a p -> 100 + resume (p + 1)
+  !a 0 + !a 10 => 212
+
+> handle !emit x -> x + resume 0
+  !emit 10 + !emit 20 => 30
+
+> example
+  > handle !e p -> resume 1 + resume 2
+    !e 0
+  =>
+  > handle !e p -> resume 1 + resume 2
+    !e 0
+  error resuming a continuation that is already completed or failed
+
+> example
+  > handle !e p -> fn x -> resume x
+    !e 1
+  =>
+  > handle !e p -> fn x -> resume x
+    !e 1
+  error resume must be called directly inside its handler
+
+## Nested handlers
+
+> handle !sh p -> resume 1
+  handle !sh p -> resume 2
+  !sh 0 => 2
+
+> handle !a p -> 1000 + resume 1
+  handle !b q -> 100 + resume 2
+  !a 0 + !b 0 => 1103
+
+> outer = fn x ->
+    handle !tag p -> resume 50
+    !tag 0 + x
+> outer 3 => 53
+
+## Built-in effects
+
+> 1 / 0 => !div-by-zero
+> handle !div-by-zero -> 99
+  1 / 0 + 1 => 99
+> divider = fn :int x -> 10 / x
+> type-of divider => :(fn int -> decimal !div-by-zero)
+
+> safe-div = fn :int x :int y ->
+    handle !div-by-zero -> 0
+    x / y
+> safe-div 10 0    => 0
+> type-of safe-div => :(fn int int -> decimal)
+
+`!div-by-zero` cannot be resumed because one handled expression may divide several numeric types.
+
+> example
+  > handle !div-by-zero -> resume 0
+    1 / 0
+  =>
+  > handle !div-by-zero -> resume 0
+    1 / 0
+  error this effect cannot be resumed; the handler's value replaces the whole expression it handles
+
+> example
+  > handle !ask -> resume true
+    !ask + 1
+  =>
+  > handle !ask -> resume true
+    !ask + 1
+  error mismatched operand types: :(fn num -> num) vs :(fn bool -> a)
+
+## Optionals and null
+
+> null              => null
+> type-of null      => :a?
+> :int?             => :int?
+> :[int?]           => :[int?]
+> :(fn int -> int?) => :(fn int -> int?)
+> :int? 5           => :int? 5
+> :int? null        => null
+> type-of (:int? 5) => :int?
+
+> some5 = :int? 5
+> missing = :int? null
+> null == null     => true
+> some5 == null    => false
+> some5 == 5       => true
+> 5 == some5       => true
+> some5 == :int? 5 => true
+> some5 == missing => false
+> missing == null  => true
+> missing != null  => false
+
+> some5 + 1   => 6
+> missing + 1 => !null
+> handle !null -> 99
+  missing + 1 => 99
+
+> bump = fn :int? x -> x + 1
+> type-of bump => :(fn int? -> int !null)
+> both = fn :int? a :string? b -> a + length b
+> both 1 "ab"  => 3
+> type-of both => :(fn int? string? -> int !null)
+
+> example
+  > none = :int? null
+  > handle !null -> resume 0
+    none + 1
+  =>
+  > none = :int? null
+  > handle !null -> resume 0
+    none + 1
+  error this effect cannot be resumed; the handler's value replaces the whole expression it handles
+
+> keep = fn :int? x -> x
+> keep 3       => :int? 3
+> keep null    => null
+> type-of keep => :(fn int? -> int?)
+
+Nested optionals test only the outermost layer against `null`.
+
+> deep-some = :int?? (:int? null)
+> deep-some == null => false
+> deep-none = :int?? null
+> deep-none == null => true
+> three = :int??? (:int?? (:int? 7))
+> three == null => false
+
+## Optional fallback (`or-else`)
+
+> :int? 5 or-else 0         => 5
+> :int? null or-else 0      => 0
+> null or-else 1            => 1
+> :decimal? 5 or-else 1 / 0 => 5
+> handle !div-by-zero -> 99
+  :decimal? null or-else 1 / 0 => 99
+> :int? 5 or-else :int? 6              => :int? 5
+> :int? null or-else :int? 6           => :int? 6
+> :int? null or-else :int? null        => null
+> null or-else :int? 1                 => :int? 1
+> :int? null or-else :int? 7 or-else 0 => 7
+
+`or-else` also handles `!null` raised inside its left side (unwrapping an optional or indexing past the end of a list or table).
+
+> places = |City Zip| Oslo 150 Bergen _
+> zip = fn :string c -> (places |> filter City == c).0.Zip
+> zip "Oslo" or-else 0   => 150
+> zip "Bergen" or-else 0 => 0
+> zip "Tromsø" or-else 0 => 0
+> [1 2].5 or-else 0      => 0
+> first = fn :[int] xs -> xs.0 or-else 0
+> first [] => 0
+
+> pick = fn rows :string k -> (rows |> filter Key == k).0.Val or-else "none"
+> pairs = |Key Val| a _ b q
+> pick pairs "a" => "none"
+> pick pairs "b" => "q"
+> pick pairs "c" => "none"
+
+> 1 or-else 2            => error type_mismatch
+> :int? 1 or-else "nope" => error type_mismatch
+> [1 2].0 or-else "nope" => error type_mismatch
+
+> type-of (fn :int? x -> x or-else 0)         => :(fn int? -> int)
+> type-of (fn :int? x :int? y -> x or-else y) => :(fn int? int? -> int?)
+> type-of (fn :[int] xs -> xs.0 or-else 0)    => :(fn [int] -> int)
+
+## State
+
+> growth = state 1.2
+> growth         => 1.2
+> 100.0 * growth => 120
+> handle !growth p -> resume 2.0
+  100.0 * growth => 200
+> handle !growth p -> resume (p + 0.8)
+  100.0 * growth => 200
+> type-of (fn -> growth) => :(fn -> decimal !growth)
+
+State reads work inside helpers called from query rows, and `handle` overrides them both around the query and per row.
+
+> scaled = fn :decimal x -> x * growth
+> items = |Price| 10.0 20.0
+> (items |> extend Out = (scaled Price)).Out => [12.0 24.0]
+> handle !growth cur -> resume (cur + 0.8)
+  (items |> extend Out = (scaled Price)).Out => [20.0 40.0]
+> at-rate = fn :decimal r :decimal x ->
+    handle !growth -> resume r
+    scaled x
+> (|R| 1.5 2.0 |> extend Out = (at-rate R 10.0)).Out => [15.0 20.0]
+
+## Higher-order effects
+
+> apply-f = fn f x -> f x
+> boom = fn x -> !ask x + 1
+> type-of (fn x -> apply-f boom x)                                     => :(fn a -> int !ask)
+> type-of (fn :int x -> list.fold [1 2] (fn a b -> a + b / x) 0)       => :(fn int -> decimal !div-by-zero)
+> type-of (fn -> list.fold [1 2 3] (fn acc x -> acc + x * growth) 0.0) => :(fn -> decimal !growth)
+> handle !growth -> resume 10.0
+  list.fold [1 2 3] (fn acc x -> acc + x * growth) 0.0 => 60.0
+
+> handle-ask = fn f x ->
+    handle !ask n -> resume (n + 10)
+    f x
+> boom-both = fn x -> !ask x + !other x
+> type-of (fn x -> handle-ask boom x)      => :(fn int -> int)
+> type-of (fn x -> handle-ask boom-both x) => :(fn int -> int !other)
+> handle-ask boom 5                        => 16
+
+> run-int = fn f -> f 5 + 1
+> type-of (fn -> run-int (fn n -> !ask n)) => :(fn -> int !ask)
+> type-of (fn -> run-int (fn n -> n + 1))  => :(fn -> int)
+> handle !ask n -> resume (n * 3)
+  run-int (fn n -> !ask n) => 16
+
+> compose = fn f g -> fn x -> f (g x)
+> type-of (compose (fn x -> x + 1) divider)         => :(fn int -> decimal !div-by-zero)
+> type-of (compose (fn x -> x + 1) (fn x -> x + 1)) => :(fn int -> int)
+
+> apply-div = fn f x -> f x / 2
+> type-of (fn :int x -> apply-div (fn n -> !ask n) x) => :(fn int -> decimal !div-by-zero !ask)
+> type-of (fn :int x ->
+    handle !div-by-zero -> 0
+    apply-div (fn n -> !ask n) x) => :(fn int -> decimal !ask)

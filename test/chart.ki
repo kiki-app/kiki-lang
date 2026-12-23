@@ -1,0 +1,139 @@
+# Charts
+
+> people = |Name Age| Alice 30 Bob 25
+> measures = |A B| 1 2 3 4
+> matrix = |Region Product Revenue| West A 10 West B 20 East A 14 East B 12
+> scores = |Group Score| A 10 A 14 A 20 B 7 B 9 B 12 B 17
+> forecast = |Month Low High Actual| Jan 8 12 10 Feb 10 16 14 Mar 11 18 15
+> grouped-people = people |> group Name |> select Name inner Count = 1
+
+## Marks
+
+> type-of (people |> chart.bar x = Name y = Age)               => :chart
+> type-of (people |> chart.point x = Name y = Age text = Name) => :chart
+> type-of (people |> chart.line x = Name y = Age)              => :chart
+> type-of (people |> chart.histogram x = Age bins = 4)         => :chart
+> type-of (people |> chart.density x = Age bandwidth = 2)      => :chart
+> type-of (matrix |> chart.heatmap x = Product y = Region color = Revenue text = Revenue) => :chart
+> type-of (scores |> chart.box x = Group y = Score)             => :chart
+> type-of (people |> chart.pie x = Name y = Age)                => :chart
+> type-of (forecast |> chart.band x = Month y1 = Low y2 = High) => :chart
+> show (people |> chart.bar x = Name y = Age)                   => "[chart]"
+
+> type-of (people |> chart.bar x = Name y = (Age + 1))                     => :chart
+> type-of (people |> chart.point x = Age y = (Age + Age) size = (Age + 1)) => :chart
+> type-of (people |> chart.bar x = (string.trim Name))                     => :chart
+
+## Defaults
+
+> type-of (people |> chart.bar)                                     => :chart
+> type-of (people |> chart.compose)                                 => :chart
+> type-of (|Revenue Day| 10 2026-01-01 25 2026-01-02 |> chart.line) => :chart
+> type-of (|Score| 10 20 15 |> chart.line)                          => :chart
+> type-of (|Revenue Region| 10 West 12 East |> chart.bar)           => :chart
+> type-of (|Wait| 5m 10m 15m 20m |> chart.histogram)                => :chart
+> type-of (|Wait| 5m 10m 15m 20m |> chart.density)                  => :chart
+
+> metrics = |Region Revenue Cost| West 10 7 East 12 8
+> places = |Name City| Alice Paris Bob Rome
+> metrics |> chart.bar            => error chart_ambiguous_default
+> metrics |> chart.compose        => error chart_ambiguous_default
+> metrics |> chart.bar x = Region => error chart_ambiguous_default
+> measures |> chart.histogram     => error chart_ambiguous_default
+> places |> chart.compose         => error chart_missing_channel
+> places |> chart.bar             => error chart_missing_channel
+> places |> chart.histogram       => error chart_missing_channel
+
+## Options
+
+> type-of (people |> chart.bar x = Name y = Age width = 720 height = 340) => :chart
+> type-of (people |> chart.bar x = Name y = Age title = "Age by person" caption = "Ages by person") => :chart
+> type-of (people |> chart.bar x = Name y = Age color = Name legend = false) => :chart
+> type-of (people |> chart.bar x = Name y = Age color = Name stack = true)   => :chart
+> type-of (people |> chart.bar x = Age y = Name orient = "horizontal")       => :chart
+> type-of (people |> chart.point x = Age y = Age x-min = 0 x-max = 100 opacity = 0.35) => :chart
+> type-of (people |> chart.bar x = Name y = Age y-min = -10 y-max = 100) => :chart
+> type-of (people |> chart.bar x = Name y = Age y-min = (:float 0) y-max = (:decimal 100)) => :chart
+> type-of (people |> chart.bar x = Name y = Age x-label = "Person" y-label = "Age in years") => :chart
+
+> people |> chart.bar x = Name y = Age stack = 1            => error chart_option_type_mismatch
+> people |> chart.point x = Name y = Age opacity = 1.5      => error chart_option_type_mismatch
+> people |> chart.point x = Name y = Age opacity = "low"    => error chart_option_type_mismatch
+> people |> chart.bar x = Name y = Age width = 100          => error chart_option_type_mismatch
+> people |> chart.bar x = Name y = Age height = "tall"      => error chart_option_type_mismatch
+> people |> chart.bar x = Name y = Age title = 1            => error chart_option_type_mismatch
+> people |> chart.bar x = Name y = Age legend = "off"       => error chart_option_type_mismatch
+> people |> chart.bar x = Name y = Age orient = "diagonal"  => error chart_option_type_mismatch
+> people |> chart.bar x = Name y = Age y-min = 10 y-max = 0 => error chart_option_type_mismatch
+> people |> chart.histogram x = Age bins = 0                => error chart_option_type_mismatch
+> people |> chart.density x = Age bandwidth = 0             => error chart_option_type_mismatch
+
+Text options evaluate in enclosing scope without shadowing by table columns.
+
+> threshold = 28
+> chart-unit = "years"
+> type-of (people |> chart.bar x = Name y = Age title = "Ages (\(threshold)+)" subtitle = "Threshold: \(threshold)" x-label = "Person" y-label = "Age (\(chart-unit))" caption = "Target \(threshold)") => :chart
+> people |> chart.bar x = Name y = Age title = (1 + 2)             => error chart_option_type_mismatch
+> people |> chart.compose (bar x = Name y = Age) (title = (1 + 2)) => error chart_option_type_mismatch
+> people |> chart.bar x = Name y = Age title = Name                => error unknown_name
+
+## Layers
+
+> type-of (people |> chart.compose (bar x = Name y = Age) (line y = Age) (rule y = 30)) => :chart
+> type-of (people |> chart.compose (bar x = Name y = Age) (caption = "Ages by person") (height = 340)) => :chart
+> type-of (people |> chart.compose (bar x = Name y = Age color = Name) (legend = false)) => :chart
+> type-of (people |> chart.compose (point x = Age y = Age) (x-min = 0) (x-max = 100)) => :chart
+> type-of (forecast |> chart.compose (band x = Month y1 = Low y2 = High) (line x = Month y = Actual)) => :chart
+
+> people-overview = people |> chart.compose
+    bar x = Name y = Age
+    line y = Age
+    rule y = threshold label = "Target: \(threshold)"
+    (title = "Ages vs. \(threshold)")
+    (caption = "Unit: \(chart-unit)")
+    (height = 340)
+> show people-overview => "[chart]"
+
+> series = |Year A B| 1 10 12 2 20 18 3 35 28
+> multi = series |> chart.compose
+    line x = Year y = A
+    line x = Year y = B
+    rule y = 25
+    rule x = 2
+> type-of multi => :chart
+
+> sparse = |Year Value Highlight Tag| 1 10 _ _ 2 20 20 "Peak" 3 15 _ _
+> type-of (sparse |> chart.compose (line x = Year y = Value) (point x = Year y = Highlight text = Tag)) => :chart
+
+> people |> chart.compose (density x = Age) (histogram x = Age) => error chart_incompatible_layers
+> matrix |> chart.compose (heatmap x = Product y = Region color = Revenue) (bar x = Product y = Revenue) => error chart_incompatible_layers
+> people |> chart.compose (pie x = Name y = Age) (bar x = Name y = Age) => error chart_incompatible_layers
+> forecast |> chart.compose (band x = Month y1 = Low y2 = High) (point x = Actual y = Actual) => error chart_incompatible_layers
+> people |> chart.compose (bar x = Name y = Age) (point x = Age y = Age) => error chart_incompatible_layers
+> people |> chart.compose (bar x = Name y = Age) (rule x = 30)           => error chart_incompatible_layers
+
+## Channel checks
+
+> people |> chart.bar z = Age                                              => error chart_unknown_channel
+> people |> chart.bar x = Name y = Age bins = 4                            => error chart_unknown_channel
+> people |> chart.histogram y = Age                                        => error chart_unknown_channel
+> people |> chart.density y = Age                                          => error chart_unknown_channel
+> people |> chart.line x = Name y = Age stack = true                       => error chart_unknown_channel
+> forecast |> chart.band y = Low y1 = Low y2 = High                        => error chart_unknown_channel
+> people |> chart.point x = Age y = Name                                   => error chart_channel_type_mismatch
+> people |> chart.point x = Name y = Age size = Name                       => error chart_channel_type_mismatch
+> people |> chart.histogram x = Name                                       => error chart_channel_type_mismatch
+> people |> chart.density x = Name                                         => error chart_channel_type_mismatch
+> matrix |> chart.heatmap x = Product y = Region                           => error chart_missing_channel
+> matrix |> chart.heatmap x = Product y = Region color = Product           => error chart_channel_type_mismatch
+> scores |> chart.box x = Group                                            => error chart_missing_channel
+> people |> chart.box x = Name y = Name                                    => error chart_channel_type_mismatch
+> people |> chart.pie x = Name y = Name                                    => error chart_channel_type_mismatch
+> forecast |> chart.band x = Month y1 = Low                                => error chart_missing_channel
+> forecast |> chart.band x = Month y1 = Month y2 = High                    => error chart_channel_type_mismatch
+> grouped-people |> chart.bar x = Name y = Count color = inner             => error chart_channel_type_mismatch
+> grouped-people |> chart.bar x = inner y = Count                          => error chart_channel_type_mismatch
+> grouped-people |> select inner Count |> chart.bar                        => error chart_channel_type_mismatch
+> people |> chart.rule                                                     => error chart_missing_channel
+> people |> chart.compose (bar x = Name y = Age) (rule y = "old")          => error chart_channel_type_mismatch
+> measures |> chart.compose (rule y = 3 color = (A + B)) (bar x = A y = B) => error unsupported_query

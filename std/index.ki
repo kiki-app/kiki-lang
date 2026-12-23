@@ -1,0 +1,38 @@
+# Kiki Standard Library
+
+## Prelude
+
+- `std/prelude.ki` — common sequence operations (`length`, `concat`, `take`, `drop`, `slice`) and `show`; `list.range`, `math.abs`/`min`/`max`, `table.label`, and all of `std/ui` are also available without a prefix
+
+## Core
+
+- `std/string.ki` — text operations
+- `std/list.ki` — list helpers (`range` is available unqualified)
+- `std/dict.ki` — immutable hash-indexed key-value maps (`:(dict k v)`)
+- `std/option.ki` — optional value helpers
+- `std/parse.ki` — typed scalar parsing
+
+## Data and numbers
+
+- `std/table.ki` — table helpers (`label` is available unqualified)
+- `std/math.ki` — numeric functions (`abs`, `min`, `max` are available unqualified)
+- `std/finance.ki` — time value of money, compounding, and cashflows (`import "std/finance"`)
+- `std/random.ki` — deterministic seeded random sequences (`import "std/random"`)
+
+## Dates and schedules
+
+- `std/date.ki` — calendar dates
+- `std/time.ki` — clock times
+- `std/duration.ki` — spans of time in whole units
+- `std/schedule.ki` — recurring schedules (`import "std/schedule"`)
+
+## Presentation
+
+- `std/ui.ki` — views, layout, `state`, and controls (all exports available unqualified)
+- `std/format.ki` — numeric, currency, and date formats
+
+## I/O
+
+- `std/io.ki` — program input, files, environment, and effects
+- `std/files.ki` — workspace file listing and search
+- `std/path.ki` — workspace path strings

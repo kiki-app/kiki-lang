@@ -1,0 +1,139 @@
+# std/list
+
+List creation, inspection, folding, generation, and slicing (`range` is also available without a prefix).
+
+## Creation
+
+Build a single-element list.
+> export singleton = fn x -> [x]
+> singleton "hi" => ["hi"]
+
+Return ascending integers from `a` (inclusive) to `b` (exclusive).
+> export range = :(fn int int -> [int]) native
+> range 2 5 => [2 3 4]
+
+## Properties
+
+Check whether a list has no elements.
+> export is-empty = fn :[a] xs -> length xs == 0
+> is-empty [] => true
+
+Check whether a list has at least one element.
+> export is-non-empty = fn :[a] xs -> not (is-empty xs)
+> is-non-empty [] => false
+
+Check whether any element satisfies `f`, stopping at the first match.
+> export any = fn [] f       -> false
+               fn [x | xs] f -> if f x -> true else -> any xs f
+> any [1 2 3] (fn x -> x == 3) => true
+
+Check whether every element satisfies `f`, stopping at the first mismatch.
+> export all = fn [] f       -> true
+               fn [x | xs] f -> if f x -> all xs f else -> false
+> all [3 3 3] (fn x -> x == 3) => true
+
+Check whether a list contains `y`.
+> export contains = fn xs y -> y in xs
+> contains [3 3 3] 3 => true
+
+Return the index of the first element satisfying `f`, or `null` when none matches.
+> export position = fn xs f -> position-from xs f 0
+> position-from = fn [] f :int i       -> :int? null
+                  fn [x | xs] f :int i -> if f x -> :int? i else -> position-from xs f (i + 1)
+> position [1 2 3 4] (fn x -> x == 3) => :int? 2
+> position [1 2 3 4] (fn x -> x == 9) => null
+
+Return the last element of a list (empty lists perform `!null`, like `xs.0`).
+> export last = fn :[a] xs -> (drop xs (length xs - 1)).0
+> last [1 2 3]      => 3
+> last [] or-else 0 => 0
+
+## Joining
+
+`list.concat` joins a list of lists, strings, or same-typed tables in order (`concat a b` joins two):
+
+> list.concat [[1 2] [3]] => [1 2 3]
+
+## Folding and aggregation
+
+Fold a list left to right by applying `f acc x` to each element.
+> export fold = fn [] f acc       -> acc
+                fn [x | xs] f acc -> fold xs f (f acc x)
+> fold [1 2 3 4] (fn a x -> a + x) 0 => 10
+
+Scan a list left to right, returning every intermediate accumulator value.
+> export scan = fn xs f init -> scan-go xs f init []
+> scan-go = fn [] f acc :[b] out -> out |> reverse
+            fn [x | xs] f acc :[b] out ->
+    next = f acc x
+    scan-go xs f next (concat [next] out)
+> scan [1 2 3 4] (fn a x -> a + x) 0 => [1 3 6 10]
+> scan [] (fn a x -> a + x) 0        => []
+
+Return the sum of a list of numbers.
+> export sum = fn xs -> fold xs (fn a x -> a + x) 0
+> sum [1 2 3 4] => 10
+
+Return the product of a list of numbers.
+> export product = fn xs -> fold xs (fn a x -> a * x) 1
+> product [1 2 3 4] => 24
+
+## Generation
+
+Generate `n` values by repeatedly applying `f` starting at `init`: `[init, f init, f (f init), ...]`.
+> export iterate = fn :int n f init -> iterate-go n f init []
+> iterate-go = fn :int n f cur :[a] out ->
+    if n <= 0 -> out |> reverse
+    else      -> iterate-go (n - 1) f (f cur) (concat [cur] out)
+> iterate 4 (fn x -> x * 2) 1 => [1 2 4 8]
+> iterate 0 (fn x -> x * 2) 1 => []
+
+Repeatedly step from `init` while `pred` holds, up to `limit` steps, returning each produced value.
+> export iterate-while = fn :int limit pred step init -> iterate-while-go limit pred step init []
+> iterate-while-go = fn :int limit pred step cur :[a] out ->
+    if limit <= 0 or not (pred cur) -> out |> reverse
+    else ->
+      next = step cur
+      iterate-while-go (limit - 1) pred step next (concat [next] out)
+> iterate-while 10 (fn x -> x < 16) (fn x -> x * 2) 1 => [2 4 8 16]
+> iterate-while 2 (fn x -> x < 16) (fn x -> x * 2) 1  => [2 4]
+
+## Slicing and pairing
+
+Return the first `n` elements of a list (or all elements if `n` exceeds the length).
+> export take = :(fn [a] int -> [a]) native
+> take [10 20 30] 2 => [10 20]
+> take [10 20 30] 0 => []
+
+Drop the first `n` elements of a list.
+> export drop = :(fn [a] int -> [a]) native
+> drop [10 20 30] 2 => [30]
+> drop [10 20 30] 0 => [10 20 30]
+
+Return the sub-list from index `a` (inclusive) to `b` (exclusive), clamping out-of-range bounds.
+> export slice = :(fn [a] int int -> [a]) native
+> slice [10 20 30 40] 1 3 => [20 30]
+> slice [10 20 30] 2 10   => [30]
+
+Keep elements from the start while `pred` holds.
+> export take-while = fn :[a] xs pred -> take xs (take-while-count xs pred 0)
+> take-while-count = fn [x | xs] pred :int i ->
+    if pred x -> take-while-count xs pred (i + 1)
+    else      -> i
+                     fn [] _ :int i -> i
+> take-while [1 2 3 1] ($ < 3) => [1 2]
+
+Drop elements from the start while `pred` holds.
+> export drop-while = fn :[a] xs pred -> drop xs (take-while-count xs pred 0)
+> drop-while [1 2 3 1] ($ < 3) => [3 1]
+
+Map each element with `f` and flatten one level.
+> export flat-map = fn xs f -> xs |> map f $ |> flatten
+> flat-map [1 2 3] (range 0 $) => [0 0 1 0 1 2]
+
+Combine two lists element by element with `f`, stopping at the shorter list.
+> export zip-with = fn xs ys f -> zip-go xs ys f []
+> zip-go = fn [x | xs] [y | ys] f :[c] out -> zip-go xs ys f (concat [(f x y)] out)
+           fn _ _ _ :[c] out               -> out |> reverse
+> zip-with [1 2 3] [10 20 30] (fn a b -> a + b) => [11 22 33]
+> zip-with [1 2] [10 20 30] (fn a b -> a + b)   => [11 22]

@@ -1,0 +1,245 @@
+# Functions
+
+## Conditionals
+
+> (if 1 == 1 -> 1 else -> 2)              => 1
+> (if false -> 1 else -> 2)               => 2
+> (if false -> 1 if false -> 2 else -> 3) => 3
+> 1 + (if false -> 10 else -> 20)         => 21
+
+> (if false -> 1.5 else -> 2)            => 2.0
+> type-of (if 1 == 1 -> 1.5 else -> 2.5) => :decimal
+> three = 3
+> (if three > 1 -> three else -> 0.5)         => 3
+> (if three > 1 -> 0.5 else -> three)         => 0.5
+> type-of (if three > 1 -> three else -> 0.5) => :decimal
+> (if three > 1 -> three else -> 0.5) + 0.25  => 3.25
+
+> note = ""
+> type-of (if note == "" -> null else -> note)                     => :string?
+> (if note == "" -> null else -> note) or-else "none"              => "none"
+> type-of (if three > 5 -> three if three > 4 -> null else -> 0.5) => :decimal?
+
+> grade = if false -> 1
+          else     -> 2
+> grade => 2
+
+> (if 1 -> 1 else -> 2)          => error expected_bool_operand
+> (if 1 == 1 -> 1 else -> false) => error type_mismatch
+
+> example
+  > if 1 == 1 -> 1 if false -> 2
+  =>
+  > if 1 == 1 -> 1 if false -> 2
+  error if expression needs a fallback arm: add 'else -> ...'
+
+## Definitions, closures, and recursion
+
+> add3 = fn :int x -> x + 3
+> add3 4                          => 7
+> add3 (add3 4)                   => 10
+> (fn :int x :int y -> x + y) 3 4 => 7
+> type-of add3                    => :(fn int -> int)
+
+Local bindings shadow std verbs of the same name.
+
+> shadowed = do
+    print = fn x -> x + 1
+    task = fn x -> x * 10
+    task (print 2)
+> shadowed => 30
+
+> fact = fn :int n -> if n < 2 -> 1 else -> n * fact (n - 1)
+> fact 10 => 3628800
+> fib = fn :int n -> if n < 2 -> n else -> fib (n - 1) + fib (n - 2)
+> fib 10 => 55
+
+Tail calls reuse the stack frame; deep non-tail recursion grows dynamically.
+
+> sum-to = fn :int n :int acc -> if n < 1 -> acc else -> sum-to (n - 1) (acc + n)
+> sum-to 100000 0 => 5000050000
+> descend = fn :int n -> if n < 1 -> n else -> 1 + descend (n - 1)
+> descend 1000000 => 1000000
+
+> make-adder = fn :int n -> fn :int x -> x + n
+> add2 = make-adder 2
+> add2 40           => 42
+> (make-adder 5) 10 => 15
+
+> stack = fn :int a -> fn :int b -> fn :int c -> a + b + c
+> ((stack 1) 2) 3 => 6
+
+> hold = fn s -> fn :int n -> s
+> greeting = hold "hi"
+> greeting 1 => "hi"
+
+## Generics and composition
+
+> id = fn x -> x
+> id 7       => 7
+> id 1.5     => 1.5
+> id true    => true
+> id "hi"    => "hi"
+> type-of id => :(fn a -> a)
+
+> double = fn x -> x + x
+> double 2            => 4
+> double 1.2          => 2.4
+> double (double 2.5) => 10.0
+> type-of double      => :(fn num -> num)
+
+> compose = fn f g x -> f (g x)
+> inc = fn :int x -> x + 1
+> compose inc double 5 => 11
+
+Spaced `.` composes unary functions while adjacent `.` stays member access.
+
+> after-double = inc . double
+> after-double 5         => 11
+> (inc . double) 5       => 11
+> (inc . double . inc) 5 => 13
+> type-of (inc . double) => :(fn int -> int)
+> add-base = fn n -> fn x -> x + n
+> (inc . add-base 2) 5 => 8
+
+> same = (fn x -> x) . (fn x -> x)
+> same 1   => 1
+> same "a" => "a"
+
+## Pipe
+
+> bump = fn n -> n + 1
+> twice = fn n -> n * 2
+> sub = fn a b -> a - b
+> 5 |> bump            => 6
+> 5 |> twice |> bump   => 11
+> 10 |> sub 3 |> sub 2 => 5
+
+A parenthesized pipe step applies the piped value to the evaluated function (`a |> (f b)` is `(f b) a`), whereas a bare call splices (`a |> f b` is `f a b`).
+
+> add = fn a -> fn b -> a + b
+> 5 |> (add 1)            => 6
+> 5 |> (add 1) |> (add 2) => 8
+> 5 |> add 1              => error extra_arguments_to_returned_function
+> add 1 5                 => error extra_arguments_to_returned_function
+
+## Local bindings, layout, and comments
+
+> quad = fn x -> y = x + x; y + y
+> quad 3 => 12
+
+> stats = fn :int x ->
+    a = x + 1
+    b = a + 1
+    a + b
+> stats 10 => 23
+
+> total = do
+    a = 1
+    b = 2
+    a + b
+> total => 3
+> a     => error unknown_name
+
+> doubled = if true ->
+              (do
+                value = 21
+                value + value)
+            else -> 0
+> doubled                  => 42
+> (do a = 1; b = 2; a + b) => 3
+> a = 1; b = 2; a + b => 3
+
+Blank lines and `//` comments inside an indented body do not end the block.
+
+> grouped = do
+    a = 1
+
+    // the doubling step
+    b = a + a
+
+    a + b
+> grouped => 3
+
+> spaced = fn :int x ->
+    y = x + x
+
+    y + 1
+> spaced 3 => 7
+
+> commented = fn x ->
+    // Normalize once before using the value twice.
+    clean = x + 1 // keep the adjustment visible
+    clean + clean
+> commented 2 => 6
+
+> classify = fn :int x -> d = x + 0
+                          if d > 0 -> "pos"
+                          if d < 0 -> "neg"
+                          else     -> "zero"
+> classify 5  => "pos"
+> classify -2 => "neg"
+> classify 0  => "zero"
+
+## Early return
+
+> checked = fn :int x ->
+    if x < 0 -> return 'invalid
+    'ok (x + 1)
+> checked -1 => 'invalid
+> checked 4  => 'ok 5
+
+> nested = fn :int x :int y ->
+    if x < 0 ->
+      (if y < 0 -> (return 'both)
+       else     -> return 'x)
+    if y < 0 -> return 'y
+    'none
+> nested -1 -1 => 'both
+> nested -1 1  => 'x
+> nested 1 -1  => 'y
+> nested 1 1   => 'none
+
+> (if 1 == 1 -> 1) => error if_not_exhaustive
+> (return 1)       => error return_outside_function
+
+## Sections
+
+> type-of .age => :(fn {age = a} -> a)
+
+> get = fn f -> f {age = 20 name = "ada"}
+> get .age             => 20
+> get (.age > 18)      => true
+> get (.name == "ada") => true
+> deep = .who.name
+> deep {who = {name = "ada"}} => "ada"
+
+> over = fn f -> f 3 4
+> over ($0 + $1) => 7
+> over ($1 - $0) => 1
+> over ($ + 1)   => error arity_mismatch
+
+A leading-dot argument binds tighter than a trailing operator (`keep .salary > 80` parses as `(keep .salary) > 80`).
+
+> keep = fn f -> f {salary = 100}
+> keep .salary > 80   => true
+> keep (.salary > 80) => true
+
+> ["apple" "berry" "apricot"] |> list.any (string.starts-with $ "ap") => true
+> ["apple" "berry"] |> list.any (string.starts-with $ "z")            => false
+> ["  " "" "hi" ""] |> list.drop-while (string.is-blank $)            => ["hi" ""]
+> ["  " "hi"] |> list.any not (string.is-blank $)                     => true
+> not (list.any [1 2 3] ($ > 5))                                      => true
+> not (list.any [{ok = false} {ok = false}] .ok)                      => true
+> [[1 2] [3 4]] |> list.any ($ |> list.any ($ > 3))                   => true
+> [3 1 4 2] |> list.fold (max $0 $1) 0                                => 4
+> list.zip-with [1 2] ["a" "b"] {Id = $0 Label = $1}                  => [{Id = 1 Label = "a"} {Id = 2 Label = "b"}]
+> table.of (list.zip-with [1 2] ["a" "b"] {Id = $0 Label = $1})       => |Id Label| 1 a 2 b
+> [1 2 3] |> list.any (if $ > 1 -> $ == 3 else -> false)              => true
+> [1 2 3] |> list.any ("item-\($)" == "item-2")                       => true
+> [[1 2] [3 4]] |> list.any ($ |> filter $ > 3 |> list.is-non-empty)  => true
+> type-of {inc = ($ + 1) dec = ($ - 1)}                               => :{inc = (fn int -> int) dec = (fn int -> int)}
+
+> whole = .age > 18
+> whole {age = 21} => true
+> whole {age = 5}  => false

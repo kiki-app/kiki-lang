@@ -1,0 +1,73 @@
+# Parsing
+
+## Scalar parsers
+
+> parse.int "42"                              => 42
+> parse.int "  42  "                          => 42
+> parse.int "-7" + 1                          => -6
+> parse.float "3.14"                          => 3.14e0
+> parse.decimal "1.50" + parse.decimal "2.25" => 3.75
+> parse.bool "true"                           => true
+> parse.bool "false"                          => false
+> type-of (fn s -> parse.int s)               => :(fn string -> int !parse-error)
+> type-of (fn s -> parse.decimal s)           => :(fn string -> decimal !parse-error)
+
+> parse.date "2025-06-22"                        => 2025-06-22
+> parse.date-with "03/04/2026" "MM/dd/yyyy"      => 2026-03-04
+> parse.date-with "2026/03/04" "yyyy/MM/dd"      => 2026-03-04
+> parse.date-with "Mar 4, 2026" "MMM d, yyyy"    => 2026-03-04
+> parse.date-with "March 4, 2026" "MMMM d, yyyy" => 2026-03-04
+> parse.date-with "04.03.26" "dd.MM.yy"          => 2026-03-04
+> "03/04/2026" |> parse.date-with "MM/dd/yyyy"   => 2026-03-04
+> parse.time "23:59:59"                          => 23:59:59
+> parse.timestamp "2025-12-31T23:59:59"          => 2025-12-31T23:59:59
+> parse.duration "90m"                           => 1h30m
+> parse.email "bob@corp.com"                     => bob@corp.com
+> parse.url "https://kiki.dev"                   => https://kiki.dev
+> type-of (parse.email "a@b.com")                => :email
+
+## Errors and handling
+
+> parse.int "oops"        => !parse-error
+> parse.int "12abc"       => !parse-error
+> parse.decimal "x"       => !parse-error
+> parse.bool "yes"        => !parse-error
+> parse.date "2025-13-01" => !parse-error
+> parse.email "nope"      => !parse-error
+
+An untaken `if` arm does not parse even when read inside a query.
+
+> blank = ""
+> owner = if blank == "" -> null else -> parse.email blank
+> length (|:email E| a@b.co |> filter E == owner) => 0
+
+> example
+  > parse.int "bad"
+  > 2 + 2
+  =>
+  > parse.int "bad"
+  error unhandled effect 'parse-error'
+  > 2 + 2
+  4
+
+> handle !parse-error -> 99
+  parse.int "bad" + 1 => 99
+
+> example
+  > handle !parse-error -> resume 0
+    parse.int "bad"
+  =>
+  > handle !parse-error -> resume 0
+    parse.int "bad"
+  error this effect cannot be resumed; the handler's value replaces the whole expression it handles
+
+Distinct parsers share one `!parse-error` effect without unifying their return types.
+
+> mixer = fn a b -> {n = (parse.int a) d = (parse.decimal b)}
+> type-of mixer => :(fn string string -> {n = int d = decimal} !parse-error)
+> m = mixer "3" "1.5"
+> m.n => 3
+> m.d => 1.5
+
+> reader = fn -> parse.int (io.read-line or-else "0")
+> type-of reader => :(fn -> int !stdin !parse-error)

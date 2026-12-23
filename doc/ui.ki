@@ -1,0 +1,94 @@
+> set {view = 'app cell = 'both}
+
+# Controls, forms, and layouts
+
+Build interactive pages with `state` inputs, validated `field` forms, `button` tasks, and `row`, `col`, and `grid` layouts.
+
+## Session state controls
+
+Wrap a default value in `state` to give each viewer a session-only input without editing the `.ki` file (reloading restores the default). Definitions (`=`) stay hidden until placed with `input` (bare) or `field` (labeled):
+
+> title = state "Untitled"
+> agree = state (toggle false)
+> row [(field "Title" title) (field "Agree" agree)]
+
+`state` infers a control from the default's type (`:bool` checkbox, `:date` picker, `:string` or number input), or uses an explicit decorator such as `toggle`, `slider`, or `choice`:
+
+> limit = state (25 |> slider 0 60 5)
+> plan = state ("free" |> choice ["free" "plus" "pro"])
+> row [(input limit) (input plan)]
+> "\(title): \(plan) plan (up to \(limit))"
+
+`choice` works over strings, numbers, dates, booleans, and nullary variants, from a literal list or a table column (`"Acme" |> choice clients.Name`). Combine it with a format to show formatted labels while keeping typed values (`0.10 |> format.percent 0 |> choice [0.05 0.10 0.20]`). Because `input` and `field` return `:view` values, controls can render conditionally:
+
+> if agree -> field "Row limit" limit else -> dim "Toggle Agree above to show the Row limit slider."
+
+Reading a `state` binding performs an effect named after it, so `handle !limit -> resume 50` can run what-if scenarios without changing the input (see `doc/effect.ki`).
+
+## Source controls
+
+Without `state`, a control edits its literal directly in the `.ki` file. Toggling `dark` rewrites `false` to `true` in source, useful for persistent checklists or saved settings. Place named source controls with `input` or `field`, or write inline controls like `\\(toggle false)` inside prose:
+
+> dark = toggle false
+> due = date-picker 2026-08-15
+> row [(field "Dark mode" dark) (field "Due" due)]
+> if dark -> "Lights on until \(due)" else -> "Daylight mode"
+
+## Forms
+
+`field label control` adds a label, and `hint` adds help text beneath it. `required` blocks any button task that reads the `state` while empty and shows its message on the field:
+
+> email = state "" |> required "Enter an email."
+> notes = state (long-text "Deliver to the side door.")
+> field "Work email" email |> hint "Where we send the receipt."
+> field "Notes" notes
+
+Use `long-text` for multi-line plain text inputs, or `rich-text ~` for editable formatted prose (`doc/markup.ki`).
+
+## Buttons
+
+`button label task` runs side-effecting work (`table.insert`, `table.update`, `table.delete`, `write-file`, `files.open`) when clicked. Pass `task [t1 t2]` to run several tasks in sequence:
+
+> save = button "Save note" (write-file "note.txt" (io.encode notes))
+
+Pipe a button through `confirm` to prompt first, or `enabled` to require a condition and explain why it is disabled. Use `reset` (or `ui.reset`) to clear `state` inputs back to their defaults:
+
+> clear = button "Reset" (task [(reset email) (reset notes)])
+    |> tag "danger"
+    |> confirm "Clear and start over?"
+> submit = button "Submit" (print "Receipt sent to \(email)")
+    |> tag "primary"
+    |> enabled agree "Accept the terms first."
+> row [submit clear]
+
+## Layout
+
+Views (prose, controls, buttons, tables, and charts) compose with `row`, `col`, `grid n`, `metric`, `callout`, and `tag`:
+
+> grid 3 [
+    (metric "Open tasks" ~ 12)
+    (metric "Due today" ~ 3)
+    (metric "Completion" (0.75 |> format.percent 0))]
+
+> grid 2 [
+    (col [(heading 3 ~ Draft) (dim ~ Ready to review) save] |> tag "card")
+    (col [(heading 3 ~ Sent) (dim ~ Nothing sent today)] |> tag "card")]
+
+Common theme tags are `"card"`, `"ruled"`, `"hero"`, `"primary"`, and `"danger"`.
+
+## Document context
+
+`set` configures how a page opens and renders; `with` overrides context for one block or expression.
+
+- `view`: `'app` opens in App mode (prose locked while controls, buttons, and editable tables stay live); `'edit` (the default) opens in Edit mode showing every cell's code.
+- `cell`: `'result`, `'source`, or `'both` controls whether blocks show output, code, or both (`> set {view = 'app cell = 'both}`).
+- `timezone`: `'local`, `'utc`, or an IANA zone name.
+- `today`: `> set today = 2026-10-30` pins `io.today` and `io.now` for reproducible pages (stripped automatically when copied into a workspace).
+
+> with timezone = 'utc
+    2026-08-02T14:30:00 |> format.timestamp "MMM d, HH:mm"
+
+## Where next
+
+- `doc/build.ki` — combine tables, forms, buttons, and metrics into a multi-page tool
+- `doc/dev-tour.ki` — language reference tour for programmers

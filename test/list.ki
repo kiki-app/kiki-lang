@@ -1,0 +1,247 @@
+# Lists and records
+
+## Lists
+
+> [1 2 3].0 => 1
+> [1 2 3].2 => 3
+> nums = [10 20 30]
+> nums.1     => 20
+> nums.1 + 5 => 25
+
+> nums.3                         => !null
+> nums.3 or-else 0               => 0
+> type-of (fn :[int] xs -> xs.0) => :(fn [int] -> int !null)
+
+> multiline-nums = [
+    10
+    20 // the middle item
+    30
+  ]
+> multiline-nums.1 => 20
+> multiline-nums => [10 20 30] // assertions still compare the list value
+
+Whitespace separates list items, so infix does not span items without parens.
+
+> [1 -5]             => [1 -5]
+> [3 -1 2] |> sort $ => [-1 2 3]
+> [1 (2 + 3)]        => [1 5]
+> [1 2.5]            => [1.0 2.5]
+> [1 null]           => [1 null]
+> type-of [1 null]   => :[int?]
+> [1 true]           => error type_mismatch
+
+> nums.0..2         => [10 20]
+> nums.1..3         => [20 30]
+> nums.1..          => [20 30]
+> nums.2..100       => [30]
+> nums.2..2         => []
+> type-of nums.0..1 => :[int]
+
+> [3 1 1 2] |> reverse          => [2 1 1 3]
+> [3 1 1 2] |> distinct         => [3 1 2]
+> ["b" "a" "b"] |> distinct     => ["b" "a"]
+> type-of ([3 1 2] |> distinct) => :[int]
+
+## Records and row polymorphism
+
+> {name = "alice" age = 20}.age                         => 20
+> {name = "alice"}.name                                 => "alice"
+> {1 2}.0                                               => 1
+> {inner = {x = 1} y = 2}.inner.x                       => 1
+> {customer_lifetime_value = 9}.customer_lifetime_value => 9
+
+> multiline-person = {
+    name = "alice"
+    age = 20
+  }
+> multiline-person.age => 20
+
+> {a = 1}.b     => error unknown_field
+> {a = 1 a = 2} => error duplicate_field
+> plain = 1
+> plain.0 => error unsupported_field_access
+
+> get-age = fn r -> r.age
+> get-age {age = 20}            => 20
+> get-age {name = "a" age = 21} => 21
+> type-of get-age               => :(fn {age = a | b} -> a)
+> get-age 1                     => error type_mismatch
+
+> sum-xy = fn r -> r.x + r.y
+> sum-xy {y = 2 x = 1 z = 9} => 3
+
+> patt-age = fn {age} -> age
+> patt-age {age = 20}            => 20
+> patt-age {name = "a" age = 21} => 21
+> sum-fields = fn {x y} -> x + y
+> sum-fields {x = 1 y = 2 z = 9} => 3
+> without-age = fn {age | rest} -> rest
+> without-age {age = 20 name = "a" city = "x"} => {name = "a" city = "x"}
+> without-age {age = 1}                        => {}
+
+## Record projection and update
+
+> rec-base = {Name = "Ada" Age = 30 City = "Oslo"}
+> rec-base |> extend Age = (Age + 1)                     => {Name = "Ada" Age = 31 City = "Oslo"}
+> rec-base |> extend Age = 40 Label = "\(Name) (\(Age))" => {Name = "Ada" Age = 40 City = "Oslo" Label = "Ada (40)"}
+> rec-base |> extend Age = "thirty"                      => {Name = "Ada" Age = "thirty" City = "Oslo"}
+> rec-base |> extend (Name |> string.to-upper)           => {Name = "ADA" Age = 30 City = "Oslo"}
+> rec-base |> select Name Greeting = "Hi \(Name)"        => {Name = "Ada" Greeting = "Hi Ada"}
+> rec-base |> select -City                               => {Name = "Ada" Age = 30}
+> rec-bump = fn d -> rec-base |> extend Age = (Age + d)
+> rec-bump 5 => {Name = "Ada" Age = 35 City = "Oslo"}
+> rec-nested = {Id = 1 Meta = {Active = false Score = 10}}
+> rec-nested |> extend Meta = (Meta |> extend Active = true Score = (Score + 5)) => {Id = 1 Meta = {Active = true Score = 15}}
+> [1 2 3] |> list.scan (fn :{Total = int Count = int} st x -> st |> extend Total = (Total + x) Count = (Count + 1)) {Total = 0 Count = 0} => [{Total = 1 Count = 1} {Total = 3 Count = 2} {Total = 6 Count = 3}]
+> rec-point = :{X = int Y = int}
+> :rec-point {X = 1 Y = 2} |> extend X = (X + 9)                  => {X = 10 Y = 2}
+> rec-base |> filter Age > 10                                     => error unsupported_query
+> rec-base |> extend Name                                         => error extend_bare_column
+> rec-base |> select -Missing                                     => error unknown_field
+> (fn :{Age = int | r} x -> x |> extend Age = 1)                  => error projection_open_row
+> (fn :{Age = int | r} x -> x |> select Age) {Age = 7 Name = "x"} => {Age = 7}
+
+## Variants and structural comparison
+
+> 'red                  => 'red
+> type-of 'red          => :(one-of red)
+> 'red == 'green        => false
+> 'circle 2.0           => 'circle 2.0
+> type-of ('circle 2.0) => :(one-of circle = decimal)
+> light = 'green
+> (if light == 'green -> 1 else -> 0) => 1
+
+> shape = :(one-of circle = decimal square = int empty)
+> [(:shape ('circle 2.0)) (:shape 'empty) (:shape ('circle 2.0))] |> distinct => [(:shape ('circle 2.0)) (:shape 'empty)]
+
+> "hi" == "hi"                    => true
+> "a" == "b"                      => false
+> [1 2] == [1 2]                  => true
+> [1 2] == [1 3]                  => false
+> [1.50 2.5] == [1.5 2.50]        => true
+> {a = 1 b = 2} == {a = 1 b = 2}  => true
+> {a = 1 b = 2} == {a = 1 b = 3}  => false
+> {price = 1.50} == {price = 1.5} => true
+> 'some 7 == 'some 7              => true
+> 'some 7 == 'none                => false
+
+> "a" < "b"                       => true
+> "abc" < "abd"                   => true
+> [1 2] < [1 3]                   => true
+> [1 2] < [1 2 3]                 => true
+> :int? 3 < :int? 5               => true
+> :decimal? -5.0 < :decimal? 1.5  => true
+> :decimal? 2.50 == :decimal? 2.5 => true
+
+> kelvin = :int
+> :kelvin 5 == :kelvin 5 => true
+> :kelvin 5 == :kelvin 6 => false
+
+## Sequence verbs
+
+> range 1 5                  => [1 2 3 4]
+> range 3 3                  => []
+> length (range 0 100)       => 100
+> length [[true] [false] []] => 3
+> concat [1 2] [3 4]         => [1 2 3 4]
+> concat [] [1]              => [1]
+> list.concat [[1 2] [3] []] => [1 2 3]
+> list.concat (:[[int]] [])  => []
+> list.range 1 5             => [1 2 3 4]
+
+> example
+  > range 0 20000000
+  =>
+  > range 0 20000000
+  error range: 20000000 numbers is more than the 10000000 one call may make
+
+An all-null list binding stays polymorphic across multiple uses in one cell.
+
+> nulls = [null null]
+> length nulls + length nulls => 4
+> nulls                       => [null null]
+
+> list.singleton "hi"   => ["hi"]
+> list.is-empty []      => true
+> list.is-empty [1]     => false
+> list.is-non-empty [1] => true
+
+> [1 2 3 4 5] |> filter $ > 2          => [3 4 5]
+> [1 2 3 4] |> map $ * 2               => [2 4 6 8]
+> range 1 5 |> map $ * $               => [1 4 9 16]
+> [5 3 1 4 2] |> sort                  => [1 2 3 4 5]
+> [5 3 1 4 2] |> sort $                => [1 2 3 4 5]
+> [5 3 1 4 2] |> sort -$               => [5 4 3 2 1]
+> [[1 2] [3] []] |> flatten            => [1 2 3]
+> [1 2 3] |> map range 0 $ |> flatten  => [0 0 1 0 1 2]
+> [1 2 3] |> list.flat-map (range 0 $) => [0 0 1 0 1 2]
+> [1 2 3 1] |> list.drop-while ($ < 3) => [3 1]
+> [1 2 3 4] |> aggregate sum           => 10
+> ["b" "a" "c"] |> aggregate min       => "a"
+> range 1 101 |> aggregate sum         => 5050
+
+> ["b" "a" "b" "c" "a" "b"] |> group word = $ n = count => |word n| a 2 b 3 c 1
+> type-of (["x"] |> group word = $ n = count)           => :|word = string n = int|
+> string.words "red blue red" |> group word = $ n = count |> sort -n |> select word n => |word n| red 2 blue 1
+
+> range 1 11 |> filter $ % 2 == 0 |> map $ * 10 => [20 40 60 80 100]
+> [1 2 3 4 5] |> filter $ > 2 |> map $ + 10     => [13 14 15]
+> double = fn x -> x + x
+> [1 2 3] |> map double $                            => [2 4 6]
+> range 1 4 |> map show $                            => ["1" "2" "3"]
+> ["apple" "berry"] |> filter string.contains $ "rr" => ["berry"]
+
+> roster = |Name Age| Alice 30 Bob 25
+> roster |> map Age + 1   => [31 26]
+> [1 2 3] |> select V = $ => error unsupported_query
+
+> repeat-str = fn x -> [1 2 3] |> map x
+> repeat-str "hello" => ["hello" "hello" "hello"]
+> repeat-rec = fn r -> [1 2 3] |> map r
+> repeat-rec {a = 1} => [{a = 1} {a = 1} {a = 1}]
+
+## Higher-order list functions
+
+> list.fold [1 2 3] ($0 + $1) 0      => 6
+> [1 2 3 4] |> list.fold ($0 + $1) 0 => 10
+> list.fold [] ($0 + $1) 7           => 7
+
+> list.any [1 2 3] ($ > 2) => true
+> list.any [1 2] ($ > 5)   => false
+> list.all [1 2 3] ($ > 0) => true
+> list.all [1 2 3] ($ > 1) => false
+
+> list.contains ["a" "b"] "b"            => true
+> list.contains [1 2] 5                  => false
+> list.position [5 6 7] ($ == 6)         => :int? 1
+> list.position [5 6] ($ == 9)           => null
+> list.position [5 6] ($ == 9) or-else 0 => 0
+> list.position [5 6 7] ($ == 6) == 1    => true
+
+> list.sum [1 2 3]     => 6
+> list.sum [1.5 2.5]   => 4.0
+> list.product [2 3 4] => 24
+
+> [10 20 30 40] |> list.take 2         => [10 20]
+> [10 20 30 40] |> drop 1 |> take 2    => [20 30]
+> [10 20 30 40] |> list.drop 2         => [30 40]
+> [10 20 30 40] |> list.slice 1 3      => [20 30]
+> [10 20 30 40] |> list.take -1        => []
+> [10 20 30 40] |> list.drop -1        => [10 20 30 40]
+> [10 20 30 40] |> list.last           => 40
+> ([] |> list.last) or-else 0          => 0
+> [1 2 3 1] |> list.take-while ($ < 3) => [1 2]
+
+> big = range 1 2001
+> big |> list.scan ($0 + $1) 0 |> list.last    => 2001000
+> list.iterate 2000 ($ + 1) 0 |> list.last     => 1999
+> list.zip-with big big ($0 + $1) |> list.last => 4000
+> big |> list.take-while ($ <= 1500) |> length => 1500
+
+> step = fn s m -> {Month = m Balance = (math.round-to (s.Balance * 1.01 + 100) 2)}
+> growth = table.of (list.scan (range 1 4) step {Month = 0 Balance = 1000.0})
+> (growth |> filter Month == 3).0.Balance => 1333.31
+
+> payoff = list.iterate-while 24 ($ > 0) (fn b -> max 0 (b - 300)) 1000
+> length payoff    => 4
+> list.last payoff => 0

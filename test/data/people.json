@@ -1,0 +1,4 @@
+[
+  {"Name": "Alice", "Age": 30, "Orders": [{"Sku": "A", "Qty": 2}, {"Sku": "B", "Qty": 1}]},
+  {"Name": "Bob", "Age": 25, "Orders": [{"Sku": "C", "Qty": 3}]}
+]

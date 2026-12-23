@@ -1,0 +1,391 @@
+# Queries
+
+> people = |Name Age| Alice 30 Bob 25
+> staff = |Dept Name Age| Eng Alice 30 Eng Bob 25 Sales Cara 30 Eng Dan 25
+
+## Pipelines
+
+> adult-names = people
+    |> filter Age >= 18
+    |> select Name
+> adult-names => |Name| Alice Bob
+
+## Select
+
+> people |> select Name Age                   => |Name Age| Alice 30 Bob 25
+> people |> select Age Name                   => |Age Name| 30 Alice 25 Bob
+> select people Name                          => |Name| Alice Bob
+> people |> select Name Doubled = (Age + Age) => |Name Doubled| Alice 60 Bob 50
+> people |> select Grown = (Age > 26)         => |Grown| true false
+> people |> select Name Note = (:string? null) |> filter Note == null |> aggregate count => 2
+
+> people |> select Name Age |> filter Age > 26 => |Name Age| Alice 30
+> people |> select Age Name |> filter Age > 26 => |Age Name| 30 Alice
+> people |> select D = (Age + Age) |> sort D   => |D| 50 60
+> people |> select Name Age |> select Name     => |Name| Alice Bob
+
+Spec fields follow record-field grammar: a bare name after `name = value` starts a new pick, and later fields see earlier computed ones (`$0` reaches the input row).
+
+> people |> select Doubled = (Age + Age) Name                         => |Doubled Name| 60 Alice 50 Bob
+> people |> select Name Halved = (Age / 2) Age                        => |Name Halved Age| Alice 15.0 30 Bob 12.5 25
+> people |> select Name Doubled = (Age + Age) Extra = (Doubled - Age) => |Name Doubled Extra| Alice 60 30 Bob 50 25
+> people |> select Age = (Age + 1) Next = (Age + 1)                   => |Age Next| 31 32 26 27
+> people |> select Age = (Age + 1) Was = $0.Age                       => |Age Was| 31 30 26 25
+> people |> select D = (Age + Age) Q = (D + D) |> filter Q > 110      => |D Q| 60 120
+
+> people |> select Name Tag = (if Age > 28 -> Name else -> "young") => |Name Tag| Alice Alice Bob young
+> opt-val = :int? 42
+> people |> select Name Opt = opt-val         => |Name (:int? Opt)| Alice 42 Bob 42
+> (people |> select Name Opt = opt-val).Opt.0 => :int? 42
+
+Backtick-quoted column names work across projections, grouping, indexing, and aggregates.
+
+> ledger = |`Unit Price` Qty| 3 2 5 1
+> ledger |> select `Unit Price` Qty `Line Total` = (`Unit Price` * Qty) => |`Unit Price` Qty `Line Total`| 3 2 6 5 1 5
+> ledger |> select `Line Total` = (`Unit Price` * Qty) `With Tax` = (`Line Total` * 2) => |`Line Total` `With Tax`| 6 12 5 10
+> ledger |> group `Unit Price`         => |`Unit Price` :|Qty| inner| 3 (2) 5 (1)
+> ledger.0.`Unit Price`                => 3
+> ledger |> aggregate sum `Unit Price` => 8
+> show (type-of ledger)                => ":|`Unit Price` = int Qty = int|"
+> show ledger.0                        => "{`Unit Price` = 3 Qty = 2}"
+
+> people |> select -Age            => |Name| Alice Bob
+> type-of (people |> select -Name) => :|Age = int|
+> people |> select -Zzz            => error unknown_field
+> people |> select Name -Age       => error select_drop_mixed
+> people |> select -Name -Age      => error select_needs_column
+> people |> group Name -Age        => error drop_outside_select
+> select people Zzz                => error unknown_field
+
+## Extend
+
+> people |> extend Doubled = (Age + Age)                             => |Name Age Doubled| Alice 30 60 Bob 25 50
+> people |> extend Doubled = (Age + Age) Extra = (Doubled - Age)     => |Name Age Doubled Extra| Alice 30 60 30 Bob 25 50 25
+> people |> extend Age = (Age + 1)                                   => |Name Age| Alice 31 Bob 26
+> people |> extend Age = (Age + 1) Next = (Age + 1)                  => |Name Age Next| Alice 31 32 Bob 26 27
+> type-of (people |> extend Grown = (Age > 26))                      => :|Name = string Age = int Grown = bool|
+> people |> extend Grown = (Age > 26) |> filter Grown |> select Name => |Name| Alice
+> people |> select Name (Age |> format.number 0 0)            => |Name Age| Alice 30 Bob 25
+> people |> extend (Age |> math.abs)                          => |Name Age| Alice 30 Bob 25
+> type-of (people |> view.table (Name |> bold) (Age |> format.number 0 0)) => :view
+> people |> select (Name |> bold) |> sort Name                => error sort_key_not_orderable
+> type-of (people |> view.table Name = (bold Name) Act = (button "Go" (print Name))) => :view
+> people |> select (Missing |> format.number 0 0)             => error unknown_field
+
+> due = |Due A| 2026-07-01 1 2026-12-01 5
+> due |> extend N = (if A > 1 -> A else -> null)                              => |Due A N| 2026-07-01 1 _ 2026-12-01 5 5
+> due |> extend Late = (if Due < 2026-10-30 -> 2026-10-30 - Due else -> null) => |Due A Late| 2026-07-01 1 121d 2026-12-01 5 _
+> type-of (due |> extend N = (if A > 1 -> A else -> null))                    => :|Due = date A = int N = int?|
+
+> people |> extend Name                 => error extend_bare_column
+> people |> extend                      => error extend_needs_field
+> (fn t -> t |> extend D = (Age + Age)) => error projection_open_row
+
+## Filter
+
+> people |> filter Age > 26 |> select Name     => |Name| Alice
+> people |> filter Age > 18 |> select Name Age => |Name Age| Alice 30 Bob 25
+> people |> filter Age > 26                    => |Name Age| Alice 30
+> filter people Age                            => error type_mismatch
+
+Later verbs see only rows kept by `filter`, so dropped rows never trigger errors like division by zero.
+
+> halves = |A B| 1 0 2 4
+> halves |> filter B > 0 |> select X = (A / B)                    => |X| 0.5
+> halves |> filter B > 0 |> map A / B                             => [0.5]
+> halves |> filter B > 0 |> select X = (A / B) |> aggregate sum X => 0.5
+
+> people |> filter Age > 18 and Age < 28 |> select Name => |Name| Bob
+> people |> filter Age > 28 or Age < 20 |> select Name  => |Name| Alice
+> people |> filter not (Age > 26) |> select Name        => |Name| Bob
+
+> people |> filter Name == "Alice"                    => |Name Age| Alice 30
+> people |> filter "Bob" == Name |> select Age        => |Age| 25
+> people |> filter not (Name == "Bob") |> select Name => |Name| Alice
+> people |> filter Name != "Bob" |> select Name       => |Name| Alice
+> people |> filter Age != 30 |> select Name           => |Name| Bob
+> people |> filter Name < "Bob" |> select Name        => |Name| Alice
+> people |> filter Name == Name |> select Name        => |Name| Alice Bob
+> people |> select Name Match = (Name == "Alice")     => |Name Match| Alice true Bob false
+
+> people |> filter Name in ["Bob" "Cara"] |> select Age => |Age| 25
+> people |> filter not (Age in [25 26])                 => |Name Age| Alice 30
+> people |> select Name Known = (Name in ["Alice"])     => |Name Known| Alice true Bob false
+> people |> filter Age in [] |> aggregate count         => 0
+
+Order comparisons with `null` are false (leaving the row out of filters); `==` treats `null` as a value, and `sort` places `null` first.
+
+> visits = |Child :date? Tour| Ada 2026-01-05 Ben _ Cy 2026-03-01
+> visits |> filter Tour < 2026-02-01 |> select Child  => |Child| Ada
+> visits |> filter Tour >= 2026-02-01 |> select Child => |Child| Cy
+> visits |> filter Tour == null |> select Child       => |Child| Ben
+> visits |> select Child Early = (Tour <= 2026-02-01) => |Child Early| Ada true Ben false Cy false
+> visits |> sort Tour |> select Child                 => |Child| Ben Ada Cy
+> :int? null < 5                                      => false
+> :int? null >= :int? null                            => false
+> |:string? X| a _ |> filter X < "b"                  => |:string? X| a
+
+> gates = |Name Open| North true South false East true West false
+> gates |> filter Open == false |> select Name => |Name| South West
+> gates |> filter true == Open |> select Name  => |Name| North East
+> gates |> select Name Shut = (Open == false)  => |Name Shut| North false South true East false West true
+
+An outer binding shadows a column name of the same spelling.
+
+> eighteen = 18
+> type-of (people |> filter Age > eighteen) => :|Name = string Age = int|
+
+Batch `in` / `not (... in ...)` builds a hash set over larger loop-invariant lists.
+
+> big-ids = range 0 1000 |> map $ * 2
+> big-tbl = table.of (range 0 2000 |> map {Id = $})
+> big-tbl |> filter Id in big-ids |> aggregate count       => 1000
+> big-tbl |> filter not (Id in big-ids) |> aggregate count => 1000
+> dec-keys = [1.50 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0]
+> |V| 1.5 2.5 9.00 |> filter V in dec-keys |> map V => [1.5 9.00]
+> str-keys = ["a" "b" "c" "d" "e" "f" "g" "h" "i"]
+> |S| "a" "z" "i" |> filter not (S in str-keys) |> map S => ["z"]
+
+## Sort, distinct, reverse, and slicing
+
+> people |> sort Age                                    => |Name Age| Bob 25 Alice 30
+> people |> sort -Age                                   => |Name Age| Alice 30 Bob 25
+> people |> sort Age |> select Name                     => |Name| Bob Alice
+> people |> filter Age > 18 |> sort -Age |> select Name => |Name| Alice Bob
+> staff |> sort Dept -Age |> select Name                => |Name| Alice Bob Dan Cara
+> type-of (sort people Name -Age)                       => :|Name = string Age = int|
+
+Task columns are not orderable; view columns live in `view.table`.
+
+> select people K = (task (print Name)) |> sort K => error sort_key_not_orderable
+> type-of (people |> sort Name |> view.table Name Card = (bold Name)) => :view
+
+> dups = |Dept Name| Eng Alice Sales Bob Eng Alice Eng Cara Sales Bob
+> dups |> distinct                         => |Dept Name| Eng Alice Sales Bob Eng Cara
+> dups |> distinct |> select Name          => |Name| Alice Bob Cara
+> dups |> filter Dept == "Eng" |> distinct => |Dept Name| Eng Alice Eng Cara
+> type-of (dups |> distinct)               => :|Dept = string Name = string|
+
+> people |> reverse                => |Name Age| Bob 25 Alice 30
+> people |> reverse |> select Name => |Name| Bob Alice
+
+> staff |> sort -Age Name |> take 2 |> select Name           => |Name| Alice Cara
+> staff |> sort -Age Name |> drop 1 |> take 2 |> select Name => |Name| Cara Bob
+> n-take = 2
+> staff |> sort Name |> slice 1 (1 + n-take) |> select Name => |Name| Bob Cara
+
+## Aggregate
+
+> aggregate people sum Age                       => 55
+> people |> aggregate min Age                    => 25
+> people |> aggregate max Age                    => 30
+> people |> aggregate count                      => 2
+> people |> aggregate count (Age > 26)           => 1
+> people |> filter Age > 26 |> aggregate sum Age => 30
+> type-of (people |> aggregate sum Age)          => :int
+
+`count Col` counts non-null cells; for a boolean column or predicate, it counts `true` rows (treating null as false).
+
+> marks = |Status Flag| Late true Ok _ Late false
+> marks |> aggregate count Flag               => 1
+> marks |> aggregate count (Status == "Late") => 2
+> marks |> group Status Late = (count (Status == "Late")) Flags = (count Flag) N = count => |Status Late Flags N| Late 2 1 2 Ok 0 0 1
+> marks |> aggregate count-distinct Status                                      => 2
+> marks |> aggregate count-distinct Flag                                        => 2
+> staff |> group Dept Names = (count-distinct Name) Ages = (count-distinct Age) => |Dept Names Ages| Eng 3 2 Sales 1 1
+> [1 2 2 3 1] |> aggregate count-distinct                                       => 3
+> |:decimal V| |> aggregate sum V                                               => 0
+> |:decimal V| |> aggregate product V                                           => 1
+
+> money = |M| 1.5 2.25 0.25
+> money |> aggregate sum M => 4.00
+> money |> aggregate min M => 0.25
+> names = |N| Bob Alice Cara
+> names |> aggregate min N => "Alice"
+> names |> aggregate max N => "Cara"
+> names |> aggregate sum N => error type_mismatch
+
+> pair = |V| 1 2
+> pair |> aggregate avg V           => 1.5
+> money |> aggregate avg M          => 1.3333333333333333
+> type-of (pair |> aggregate avg V) => :decimal
+> names |> aggregate avg N          => error type_mismatch
+> ratios = pair |> select R = (:float V / 3e0)
+> ratios |> aggregate avg R           => 5e-1
+> type-of (ratios |> aggregate avg R) => :float
+
+> samples = |Group  Val|
+             A      10
+             A      20
+             A      100
+             B      1.0
+             B      2.0
+             B      3.0
+             B      4.0
+> samples |> aggregate median Val => 4
+> by-group = samples |> group Group M = (median Val) |> sort Group
+> (by-group |> filter Group == "A").0.M => 20
+> (by-group |> filter Group == "B").0.M => 2.5
+
+> prod = |V| 2 3 4
+> prod |> aggregate product V => 24
+> flags = |F| true true false
+> flags |> aggregate all F => false
+> flags |> aggregate any F => true
+> prod |> aggregate all V  => error type_mismatch
+
+> spread = |V| 2 4 6
+> spread |> aggregate variance V                               => 2.6666666666666665
+> spread |> aggregate stddev V                                 => 1.632993161855452
+> |V| 1000000002 1000000004 1000000006 |> aggregate variance V => 2.6666666666666665
+> names |> aggregate stddev N                                  => error type_mismatch
+
+## Group and flatten
+
+> staff |> group Dept n = count                                                 => |Dept n| Eng 3 Sales 1
+> staff |> group Dept total = (sum Age) oldest = (max Age) youngest = (min Age) => |Dept total oldest youngest| Eng 80 30 25 Sales 30 30 30
+> type-of (staff |> group Dept s = (sum Age))                                   => :|Dept = string s = int|
+> staff |> filter Age > 26 |> group Dept n = count                              => |Dept n| Eng 1 Sales 1
+
+> staff |> group Dept s = (sum Age) |> filter s > 50               => |Dept s| Eng 80
+> staff |> group Dept n = count |> sort -n |> select Dept          => |Dept| Eng Sales
+> staff |> group Dept |> flatten |> filter Age > 25 |> select Name => |Name| Alice Cara
+
+> sales = |Dept Amount Rep| Eng 1.5 Bob Eng 2.5 Alice Sales 4.0 Zed
+> sales |> group Dept total = (sum Amount) top = (max Rep) => |Dept total top| Eng 4.0 Bob Sales 4.0 Zed
+> scores = |Team Pts| A 1 A 2 B 10
+> scores |> group Team n = count mean = (avg Pts) => |Team n mean| A 2 1.5 B 1 10
+> roster = |Team Age| A 30 A 15 B 40
+> roster |> group Team ok = (all (Age > 18)) some = (any (Age > 18)) => |Team ok some| A false true B true true
+
+Expressions over reducers run on each group's reduced result.
+
+> staff |> group Dept Oldest = (show (max Age))                          => |Dept Oldest| Eng "30" Sales "30"
+> staff |> group Dept Half = (sum Age / 2)                               => |Dept Half| Eng 40 Sales 15
+> staff |> group Dept Mean = (sum Age / count)                           => |Dept Mean| Eng 26.666666666666667 Sales 30
+> staff |> group Dept Total = (sum Age |> format.number 1 2) n = count   => |Dept Total n| Eng 80 3 Sales 30 1
+> type-of (staff |> group Dept Total = (sum Age |> format.number 1 2))   => :|Dept = string Total = int|
+> staff |> group Dept Span = (max Age - min Age) |> filter Span > 0      => |Dept Span| Eng 5
+> staff |> group Dept Big = (sum Age) |> sort -Big |> select Dept => |Dept| Eng Sales
+
+Keys-only `group` nests remaining columns into `inner`; `flatten` un-nests one level, preserving nulls and supporting cross joins when a table is attached via `select`.
+
+> staff |> group Dept           => |:string Dept :|Name Age| inner| Eng (Alice 30 Bob 25 Dan 25) Sales (Cara 30)
+> type-of (staff |> group Dept) => :|Dept = string inner = |Name = string Age = int||
+
+> nest-bare = |K :|V| inner| eng (alice bob) sales (cara) mktg ()
+> nest-quoted = |:string K :|V| inner| eng (alice bob) sales (cara) mktg ()
+> nest-bare => nest-quoted
+
+> grouped = staff |> group Dept
+> probe = |Name Age| Cara 30
+> grouped |> filter inner == probe |> select Dept => |Dept| Sales
+> grouped |> select Dept Hit = (inner == probe)   => |Dept Hit| Eng false Sales true
+> grouped |> filter inner == inner |> select Dept => |Dept| Eng Sales
+
+> staff |> group Dept |> flatten           => |Dept Name Age| Eng Alice 30 Eng Bob 25 Eng Dan 25 Sales Cara 30
+> type-of (staff |> group Dept |> flatten) => :|Dept = string Name = string Age = int|
+
+> plans = |Plan Buy| Keep _ Cash 2027-01-01
+> steps = |Step Cost| 1 _ 2 5
+> plans |> select Plan Buy S = steps |> flatten |> filter Plan == "Keep" |> select Buy Cost => |Buy Cost| _ _ _ 5
+> plans |> group Plan |> flatten |> sort Plan => |Plan Buy| Cash 2027-01-01 Keep _
+
+## Running
+
+> cashbook = |Account Day Amount| A 1 10 A 2 -4 B 1 5 A 3 2 B 2 1
+> cashbook |> running Balance = (sum Amount)                                     => |Account Day Amount Balance| A 1 10 10 A 2 -4 6 B 1 5 11 A 3 2 13 B 2 1 14
+> cashbook |> running Account Balance = (sum Amount)                             => |Account Day Amount Balance| A 1 10 10 A 2 -4 6 B 1 5 5 A 3 2 8 B 2 1 6
+> cashbook |> running Account N = count Hi = (max Amount) Lo = (min Amount)      => |Account Day Amount N Hi Lo| A 1 10 1 10 10 A 2 -4 2 10 -4 B 1 5 1 5 5 A 3 2 3 10 -4 B 2 1 2 5 1
+> cashbook |> running Account Mean = (avg Amount) |> filter Day == 2 |> map Mean => [3 3]
+> type-of (cashbook |> running Account Balance = (sum Amount))                   => :|Account = string Day = int Amount = int Balance = int|
+
+> cashbook |> sort Account Day |> running Account Balance = (sum Amount) |> extend Balance = (100 + Balance) |> map Balance => [110 106 108 105 106]
+> dollars = format.money "USD"
+> priced = cashbook |> select Account Day Amount = (Amount |> dollars)
+> "\((priced |> running Balance = (sum Amount)).1.Balance)" => "$6.00"
+
+> gaps = |K V| a 1 a _ a 3 b _
+> show (gaps |> running K S = (sum V) M = (min V) C = (count V)) => "|K V S M C| a 1 1 1 1 a _ 1 1 1 a 3 4 1 2 b _ 0 _ 0"
+> gaps |> running K                                              => error extend_needs_field
+> gaps |> running Twice = (V * 2)                                => error unsupported_query
+
+> cashbook |> sort Account Day |> running Account Prev = (lag Amount) Next = (lead Amount) |> select Account Day Amount Prev Next => |Account Day Amount :int? Prev :int? Next| A 1 10 _ -4 A 2 -4 10 2 A 3 2 -4 _ B 1 5 _ 1 B 2 1 5 _
+> cashbook |> sort Account Day |> running Account Prev2 = (lag Amount 2) |> map Prev2 => [null null (:int? 10) null null]
+> cashbook |> sort Account Day |> running Account Prev = (lag Amount) |> extend Delta = (Amount - (Prev or-else Amount)) |> map Delta => [0 -14 6 0 -4]
+> "\((priced |> running Prev = (lag Amount)).1.Prev)" => "$10.00"
+> |K S| a "x" a "y" b "z" |> running K Prev = (lag S) => |K S :string? Prev| a "x" _ a "y" (:string? "x") b "z" _
+> gaps |> running K Prev = (lag V)                    => |K :int? V :int? Prev| a 1 _ a _ 1 a 3 _ b _ _
+> gaps |> running Prev = (lag V 0)                    => error unsupported_query
+
+## Embed
+
+> depts = |Dept Lead| Eng Alice Sales Bob
+> emps = |Dept Name| Eng X Eng Y Sales Z Sales W
+> depts |> embed emps Dept                                                         => |:string Dept :string Lead :|Name| inner| Eng Alice (X Y) Sales Bob (Z W)
+> type-of (depts |> embed emps Dept)                                               => :|Dept = string Lead = string inner = |Name = string||
+> depts |> embed emps Dept |> select Dept Lead Headcount = (aggregate inner count) => |Dept Lead Headcount| Eng Alice 2 Sales Bob 2
+
+> depts-all = |Dept Lead| Eng Alice Sales Bob Ops Charlie
+> depts-all |> embed emps Dept |> select Dept Lead Headcount = (aggregate inner count) => |Dept Lead Headcount| Eng Alice 2 Sales Bob 2 Ops Charlie 0
+
+> badges = |Dept| Eng Eng Sales
+> depts-all |> embed badges Dept |> select Dept Badges = (aggregate inner count) => |Dept Badges| Eng 2 Sales 1 Ops 0
+> depts-all |> embed badges Dept |> filter (aggregate inner count) == 0 |> select Dept => |Dept| Ops
+
+> emps-age = |Dept Name Age| Eng X 10 Eng Y 20 Sales Z 30 Sales W 40
+> depts-all |> embed emps-age Dept |> select Dept Headcount = (length inner) Total = (inner |> aggregate sum Age) Avg = (inner |> aggregate avg Age) => |Dept Headcount Total Avg| Eng 2 30 15 Sales 2 70 35 Ops 0 0 0
+> emps-rich = |Dept Name Age Active| Eng X 10 true Eng Y 20 false Sales Z 30 true Sales W 40 true
+> depts-all |> embed emps-rich Dept |> select Dept Youngest = (inner |> aggregate min Age) Oldest = (inner |> aggregate max Age) Any = (inner |> aggregate any Active) All = (inner |> aggregate all Active) => |Dept Youngest Oldest Any All| Eng 10 20 true false Sales 30 40 true true Ops 0 0 false true
+> depts-all |> embed emps-rich Dept |> select Dept Adults = (inner |> filter Age > 15 |> aggregate count) Active = (inner |> filter Active |> aggregate count) AdultAge = (inner |> filter Age > 15 |> aggregate sum Age) => |Dept Adults Active AdultAge| Eng 1 1 20 Sales 2 2 70 Ops 0 0 0
+> depts-all |> embed emps-rich Dept |> select Dept Adults = (inner |> filter Age > 15) => |Dept :|Name Age Active| Adults| Eng (Y 20 false) Sales (Z 30 true W 40 true) Ops ()
+> show (depts-all |> embed emps-rich Dept |> select Dept Names = (inner |> select Name) Facts = (inner |> select Name Active)) => "|Dept :|Name = string| Names :|Name = string Active = bool| Facts| Eng (X Y) (X true Y false) Sales (Z W) (Z true W true) Ops () ()"
+
+> depts |> embed emps Dept |> flatten                              => |Dept Lead Name| Eng Alice X Eng Alice Y Sales Bob Z Sales Bob W
+> depts |> embed (emps |> select Dept Lead = Name) Dept |> flatten => error duplicate_field
+
+> jt1 = |K A| x 1 y 2 x 3
+> jt2 = |K B| x 9 z 7
+> jt1 |> embed jt2 K => |:string K :int A :|B| inner| x 1 (9) y 2 () x 3 (9)
+
+> regs = |Region Name| Eng X Eng Y Sales Z
+> depts |> embed regs Dept == Region => |:string Dept :string Lead :|Name| inner| Eng Alice (X Y) Sales Bob (Z)
+
+> mt1 = |A B V| 1 x 100 1 y 200 2 x 300
+> mt2 = |A B W| 1 x 9 1 x 8 2 x 7
+> mt1 |> embed mt2 A B           => |:int A :string B :int V :|W| inner| 1 x 100 (9 8) 1 y 200 () 2 x 300 (7)
+> mt1 |> embed mt2 A == A B == B => mt1 |> embed mt2 A B
+
+## Lookup
+
+> rules = |Payee Category| Grocer Food Landlord Rent Grocer Treats
+> paid = |Payee Amount| Grocer 40 Cinema 12 Landlord 900
+> paid |> lookup rules Payee                                                       => |Payee Amount :string? Category| Grocer 40 Food Cinema 12 _ Landlord 900 Rent
+> type-of (paid |> lookup rules Payee)                                             => :|Payee = string Amount = int Category = string?|
+> paid |> lookup rules Payee |> select Payee Category = (Category or-else "Other") => |Payee Category| Grocer Food Cinema Other Landlord Rent
+
+> payee-notes = |Payee Note| Grocer _ Grocer late
+> paid |> lookup payee-notes Payee |> select Payee Note => |Payee :string? Note| Grocer _ Cinema _ Landlord _
+> type-of (paid |> lookup payee-notes Payee)            => :|Payee = string Amount = int Note = string?|
+
+> payees = |Name Category| Cinema Fun
+> paid |> lookup payees Payee == Name |> select Payee Category => |Payee :string? Category| Grocer _ Cinema Fun Landlord _
+> mt1 |> lookup mt2 A B                                        => |A B V :int? W| 1 x 100 9 1 y 200 _ 2 x 300 7
+> paid |> lookup (rules |> select Payee Amount = 1) Payee      => error lookup_column_clash
+
+> paid |> lookup rules Payee Category = "Other"                                  => |Payee Amount Category| Grocer 40 Food Cinema 12 Other Landlord 900 Rent
+> type-of (paid |> lookup rules Payee Category = "Other")                        => :|Payee = string Amount = int Category = string|
+> paid |> lookup payees Payee == Name Category = "Misc" |> select Payee Category => |Payee Category| Grocer Misc Cinema Fun Landlord Misc
+> paid |> lookup payee-notes Payee Note = "none" |> select Payee Note            => |Payee Note| Grocer none Cinema none Landlord none
+
+## Reshape
+
+> facts = |Dept Month Amount| Eng Jan 10 Eng Feb 12 Eng Jan 9 Sales Jan 7 Sales Mar 8
+> facts |> reshape Dept Month.. Amount = (sum Amount) => |Dept :int? Jan :int? Feb :int? Mar| Eng (:int? 19) (:int? 12) _ Sales (:int? 7) _ (:int? 8)
+
+> wide = |Dept Jan Feb| Eng 19 12 Sales 7 8
+> wide |> reshape Dept Month = [Jan Feb] Amount           => |Dept Month Amount| Eng Jan 19 Eng Feb 12 Sales Jan 7 Sales Feb 8
+> type-of (wide |> reshape Dept Month = [Jan Feb] Amount) => :|Dept = string Month = string Amount = int|
+
+> notes = |Dept Jan Feb| Eng "a note longer than twelve bytes" x
+> notes |> reshape Dept Month = [Jan Feb] Note => |Dept Month Note| Eng Jan "a note longer than twelve bytes" Eng Feb x

@@ -1,0 +1,228 @@
+# IO
+
+Bytes, file reads and writes, CSV/JSON table loading, folder listing, tasks, program input, host capabilities, and the clock.
+
+## Bytes and display sniffing
+
+> b = io.encode "hi"
+> type-of b                          => :bytes
+> :bytes                             => :bytes
+> io.decode (io.encode "round trip") => "round trip"
+> io.size (io.encode "data")         => 4
+> io.encode "hi" == io.encode "hi"   => true
+> io.encode "hi" == io.encode "ho"   => false
+
+> example
+  > io.encode "abc"
+  =>
+  > io.encode "abc"
+  b"abc"
+
+> example
+  > io.encode "café"
+  =>
+  > io.encode "café"
+  0x636166c3a9
+
+> example
+  > io.encode "GIF89a"
+  =>
+  > io.encode "GIF89a"
+  <gif 6 bytes>
+
+## Reading files and relative paths
+
+> io.decode (io.read-file "test/data/hello.txt") => "hello"
+> io.size (io.read-file "test/data/hello.txt")   => 5
+> type-of (io.read-file "test/data/hello.txt")   => :bytes
+> reader = fn p -> io.read-file p
+> type-of reader => :(fn string -> bytes !read)
+
+> example
+  > io.read-file "test/data/hello.txt"
+  =>
+  > io.read-file "test/data/hello.txt"
+  b"hello"
+
+> example
+  > io.read-file "does/not/exist.txt"
+  =>
+  > io.read-file "does/not/exist.txt"
+  error read target not found
+
+Paths starting with `./` or `../` resolve from the importing file's folder (`test/`).
+
+> io.resolve "./data/people.csv"                            => "test/data/people.csv"
+> io.resolve "../test/data/people.csv"                      => "test/data/people.csv"
+> io.resolve "test/data/people.csv"                         => "test/data/people.csv"
+> io.read-text "./data/people.csv"                          => io.read-text "test/data/people.csv"
+> :|Name = string Age = int| read-table "./data/people.csv" => :|Name = string Age = int| read-table "test/data/people.csv"
+
+> io.read-text "test/data/hello.txt"                           => "hello"
+> type-of (fn p -> io.read-text p)                             => :(fn string -> string !read)
+> string.lines (io.read-text "test/data/logs.txt") |> distinct => ["info boot complete" "warn cache cold" "info request /health" "error payment timeout" "info request /checkout"]
+
+## Reading tables
+
+> people = :|Name = string Age = int| read-table "test/data/people.csv"
+> people.Name.0             => "Alice"
+> people.Age.1              => 25
+> type-of people            => :|Name = string Age = int|
+> people |> filter Age > 26 => |Name Age| Alice 30
+
+> csv = "Name,Age\nAlice,30\nBob,25"
+> :|Name = string Age = int| parse-table csv => |Name Age| Alice 30 Bob 25
+> typed = :|Name = string Age = int| parse-table csv
+> typed.Age.1                => 25
+> typed |> filter Age > 26   => |Name Age| Alice 30
+> typed |> aggregate sum Age => 55
+
+Untyped reads show the whole table and report the inferred schema; accessing a column requires writing the schema before `read-table`.
+
+> example
+  > read-table "test/data/people.csv"
+  =>
+  > read-table "test/data/people.csv"
+  info the file's columns: :|Name = string Age = int|
+  Name  Age
+  Alice  30
+  Bob    25
+
+> example
+  > people = read-table "test/data/people.csv"
+  > people |> filter Age > 26
+  =>
+  > people = read-table "test/data/people.csv"
+  info the file's columns: :|Name = string Age = int|
+  > people |> filter Age > 26
+  error this read's columns come from its file; write them before read-table to use one, e.g. :|Name = string| read-table … 'Age'
+
+> example
+  > read-table "test/data/nullable.csv"
+  =>
+  > read-table "test/data/nullable.csv"
+  info the file's columns: :|Name = string Age = int?|
+  Name  Age
+  Alice   _
+  Bob    25
+  Cara   25
+
+> nullable-csv = :|Name = string Age = int?| read-table "test/data/nullable.csv"
+> nullable-csv                           => |Name :int? Age| Alice _ Bob (:int? 25) Cara (:int? 25)
+> nullable-csv |> filter Age == :int? 25 => |Name :int? Age| Bob (:int? 25) Cara (:int? 25)
+> nullable-csv |> aggregate sum Age      => 50
+
+> :|Name = string Age = int| read-table "test/data/people.json" => |Name Age| Alice 30 Bob 25
+
+> example
+  > read-table "test/data/nullable.json"
+  =>
+  > read-table "test/data/nullable.json"
+  info the file's columns: :|Name = string Age = int?|
+  Name  Age
+  Alice   _
+  Bob    25
+  Cara   25
+
+> nullable-json = :|Name = string Age = int?| read-table "test/data/nullable.json"
+> nullable-json                                              => |Name :int? Age| Alice _ Bob (:int? 25) Cara (:int? 25)
+> nullable-json |> group Age n = count present = (count Age) => |:int? Age n present| _ 1 0 (:int? 25) 2 2
+
+Malformed CSV lines are set aside with a warning; missing schema columns fail the read.
+
+> example
+  > :|Name = string Age = int| parse-table "Name,Age\nAlice,30\nBob\nCara,thirty\nDan,41"
+  =>
+  > :|Name = string Age = int| parse-table "Name,Age\nAlice,30\nBob\nCara,thirty\nDan,41"
+  warning 2 lines set aside: line 3: 1 cell where the header has 2; line 4: Age cannot be "thirty"
+  Name  Age
+  Alice  30
+  Dan    41
+
+> example
+  > :|Name = string Age = int| parse-table "Name,Age\nAlice,\nBob,25"
+  =>
+  > :|Name = string Age = int| parse-table "Name,Age\nAlice,\nBob,25"
+  warning 1 line set aside: line 2: Age is empty
+  Name Age
+  Bob   25
+
+> example
+  > :|Name = string Missing = int| read-table "test/data/people.csv"
+  =>
+  > :|Name = string Missing = int| read-table "test/data/people.csv"
+  error the file has no column `Missing`
+
+## Listing folders and reading many files
+
+> rd = fn path -> :|Name = string Age = int| read-table path
+> paths = ["test/data/people.csv" "test/data/people.csv"]
+> paths |> map length (rd $)                              => [2 2]
+> type-of (paths |> map rd $)                             => :[|Name = string Age = int|]
+> list.concat (paths |> map rd $) |> sort Age |> map Name => ["Bob" "Bob" "Alice" "Alice"]
+> paths |> filter length (rd $) > 5                       => []
+> paths |> map length (io.read-text $)                    => [25 25]
+> type-of (fn -> paths |> map rd $)                       => :(fn -> [|Name = string Age = int|] !read)
+> type-of (task (paths |> map rd $))                      => :(task [|Name = string Age = int|])
+
+> exports = files.list "test/data/" |> filter kind == "file" and string.ends-with name "people.csv" |> sort name
+> loaded = exports |> extend Rows = (rd path)
+> loaded |> select name Lines = (length Rows)  => |name Lines| "people.csv" 2
+> list.concat (loaded |> map Rows) |> map Name => ["Alice" "Bob"]
+
+> listing = files.list "test/data/"
+> listing |> filter name == "hello.txt" |> select kind size   => |kind size| file (:int? 5)
+> listing |> filter name == "hello.txt" |> select name locked => |name locked| "hello.txt" false
+> type-of (fn p -> files.list p)                              => :(fn string -> |name = string path = string kind = string origin = string locked = bool size = int? created = timestamp? modified = timestamp?| !list-files)
+
+## Writing, tasks, and program input
+
+Write and print verbs are lazy: their arguments evaluate when the task runs, keeping constructing cells pure.
+
+> type-of (write-file "out.txt" (io.encode "hi")) => :(task void)
+> backup = fn u -> write-file (concat u ".bak") (io.read-file u)
+> type-of backup => :(fn string -> (task void))
+
+> example
+  > write-file "out.txt" (io.encode "hi")
+  =>
+  > write-file "out.txt" (io.encode "hi")
+  [task]
+
+> type-of table.to-csv                           => :(fn a -> bytes)
+> type-of (table.to-csv people)                  => :bytes
+> string.lines (io.decode (table.to-csv people)) => ["Name,Age" "Alice,30" "Bob,25"]
+> type-of (io.write-table "out.csv" people)      => :(task void)
+> type-of (io.write-text "out.txt" "hi")         => :(task void)
+
+> type-of (print "hi")              => :(task void)
+> type-of [(print "a") (print "b")] => :[(task void)]
+> type-of (task (print "x"))        => :(task (task void))
+
+> type-of (fn -> io.read-line)                             => :(fn -> string? !stdin)
+> type-of (fn -> io.read-line or-else "")                  => :(fn -> string !stdin)
+> type-of (fn -> io.args)                                  => :(fn -> [string] !args)
+> type-of (fn name -> io.env name)                         => :(fn string -> string? !env)
+> io.env "KIKI_TEST_MISSING" or-else "fallback"            => "fallback"
+> type-of (fn -> print "hello \(io.read-line or-else "")") => :(fn -> (task void))
+> type-of (fn -> io.host "list-repos" "")                  => :(fn -> string !host)
+> type-of (task (print (io.host "create-repo" "name=x")))  => :(task (task void))
+
+## The clock
+
+> handle !today -> resume 2026-01-01
+  io.today + 30d => 2026-01-31
+
+> handle !now -> resume 2026-01-01T12:00:00
+  time.date-of io.now => 2026-01-01
+
+> type-of (fn -> io.today) => :(fn -> date !today)
+> type-of (fn -> io.now)   => :(fn -> timestamp !now)
+
+`set today = <date>` pins `io.today` for following cells; an explicit handler still takes precedence.
+
+> set today = 2026-03-01
+> io.today       => 2026-03-01
+> io.today + 30d => 2026-03-31
+> handle !today -> resume 2026-01-01
+  io.today => 2026-01-01

@@ -1,0 +1,61 @@
+# std/io
+
+Bytes encoding, CLI input, file reads and writes, host clock, environment variables, and host capabilities.
+
+## Bytes and text
+
+Encode a string as raw UTF-8 `:bytes`.
+> export encode = :(fn string -> bytes) native
+> decode (encode "hi") => "hi"
+
+Decode raw UTF-8 `:bytes` as a string.
+> export decode = :(fn bytes -> string) native
+
+Return the number of bytes in a `:bytes` value.
+> export size = :(fn bytes -> int) native
+> size (encode "café") => 5
+
+## Program input
+
+Program arguments supplied by the host (on the CLI, arguments after `--`).
+> export args = :[string] !args
+
+Read one line from standard input, returning `null` at EOF while preserving empty lines.
+> export read-line = :string? !stdin
+
+## Files
+
+Paths resolve from the workspace root (`notes/plan.ki`), or relative to the running page's folder when prefixed with `./` or `../` (`./data/sales.csv`). `read-file`, `write-file`, and `files.list` accept both forms.
+
+Resolve a written path to a workspace path (`./x` and `../x` relative to the running page's folder; other paths as written).
+> export resolve = :(fn string -> string !resolve) (fn path -> !resolve path)
+
+Read a file's raw bytes.
+> export read-file = :(fn string -> bytes !read) (fn path -> !read path)
+
+Read a file as UTF-8 text.
+> export read-text = fn path -> decode (read-file path)
+
+`write-file path bytes` returns a `:(task void)` that writes raw `:bytes` to `path` (performing `!write`).
+
+Write UTF-8 text to a file (returns a task).
+> export write-text = fn path text -> write-file path (encode text)
+
+Write a table as CSV to a file (returns a task).
+> export write-table = fn path rows -> write-file path (to-csv rows)
+> to-csv = :(fn a -> bytes) native
+
+## Host environment
+
+Read an environment variable (`null` when unset).
+> export env = :(fn string -> string? !env) (fn name -> !env name)
+
+Today's date from the host clock (in the host's local time zone), or the day pinned by `set today = 2026-03-01`. Performs the `!today` effect.
+> export today = :date !today
+
+Current instant from the host clock (UTC `:timestamp`), or the start of the pinned day. Performs the `!now` effect.
+> export now = :timestamp !now
+
+Call a host capability (`!host`).
+> export host = :(fn string string -> string !host)
+    (fn op payload -> !host {op = op payload = payload})

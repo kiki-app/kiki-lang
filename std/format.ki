@@ -1,0 +1,61 @@
+# std/format
+
+Format descriptors change display without changing the underlying value.
+
+Apply a format directly with `|>` (`price |> format.money "USD"`), or bind a reusable format (`usd = format.money "USD"`).
+
+## Temporal formats
+
+Format a `:date` with pattern fields `y`, `yy`, `yyyy`, `M`, `MM`, `MMM`, `MMMM`, `d`, `dd`, `EEE`, and `EEEE` (`Sun`, `Sunday`).
+> export date = :(fn string -> (face date)) native
+> 2025-06-22 |> date "MMM d, yyyy"
+
+Format a `:time` with pattern fields `H`, `HH` (24-hour), `h`, `hh` (12-hour), `m`, `mm`, `s`, `ss`, and `a` (AM/PM).
+> export time = :(fn string -> (face time)) native
+> 14:30 |> time "h:mm a"
+
+Format a `:timestamp` in the document's time zone using combined date and time fields.
+> export timestamp = :(fn string -> (face timestamp)) native
+> 2025-06-22T14:30:00 |> timestamp "MMM d, HH:mm"
+
+Format a 0–6 weekday index (`date.weekday`, where `0` is Monday and `6` is Sunday) as a short weekday name (`Mon`–`Sun`) while preserving calendar sort order.
+> export weekday = :(face int) native
+> 2 |> weekday
+
+## Number formats
+
+Format a decimal as a percentage with `0` to `6` fraction digits.
+> export percent = :(fn int -> (face decimal)) native
+> 0.625 |> percent 1
+
+Format a number with thousands grouping and bounded fraction digits.
+> export number = :(fn int int -> (face num)) native
+> 1234.5 |> number 0 2
+
+Format a number without grouping and with bounded fraction digits.
+> export decimal = :(fn int int -> (face num)) native
+> 12.5 |> decimal 2 2
+
+Format a number with grouping, a leading `+` for non-negative values, and bounded fraction digits.
+> export signed-number = :(fn int int -> (face num)) native
+> 0.4 |> signed-number 1 1
+
+Format a number with `K`/`M`/`B`/`T` compact suffixes and up to the requested fraction digits. Composes with `format.money` (`$1.3M`, `-$450K`) and `format.signed-number` (`+1.3M`).
+> export compact = :(fn int -> (face num)) native
+> 1250000 |> compact 1
+
+Format a decimal as currency using the currency's standard fraction digits (`$`, `€`, `£`, `¥`, `CA$` when unambiguous, otherwise ISO 4217 code and a space such as `CHF 1,250.00`; negative amounts put the sign first: `-$5.00`).
+> export money = :(fn string -> (face decimal)) native
+> 1250 |> money "USD"
+
+Format an integer byte count with decimal units (`998 B`, `1.3 KB`, `12 MB`, up to `PB`).
+> export size = :(face int) native
+> size 1250000
+
+Format a `:bool` as a checkmark (`✓` for `true`, `—` for `false`).
+> export check = :(face bool) native
+> true |> check
+
+Format a `0`-`1` ratio as a percentage with an in-cell progress bar.
+> export progress = :(face decimal) native
+> 0.65 |> progress

@@ -1,0 +1,150 @@
+# std/ui
+
+All functions in this module are available without a prefix, so `bold` and `ui.bold` are identical.
+
+UI elements have the `:view` type (a renderable tree of text, layouts, and controls). Wherever a `:view` is expected, strings coerce to text, charts and tables wrap as value leaves, and `[view]` becomes a single-column container.
+
+## View elements
+
+Link a view to a URL string. Example: `link "https://kikiai.app" ~ Kiki homepage`.
+> export link = :(fn string view -> view) native
+
+Render a block of source code in the named language. Use `~~` for multi-line source: `code "python" ~~ print "hello world"`.
+> export code = :(fn string string -> view) native
+
+Highlight a view as a callout block. Example: `callout ~ Note`.
+> export callout = :(fn view -> view) native
+
+Display an image from a URL with an optional caption. Example: `image https://x.dev/photo.png ~ photo`.
+> export image = :(fn url view -> view) native
+
+Render a heading at level `1` to `6`.
+> export heading = :(fn int view -> view) native
+
+Render a metric card with a dim label above its bold value, tagged `metric` and `card` (preserves formatting such as `metric "Net" (usd net)`).
+> export metric = fn title value -> col [(dim title) (bold ~ \(value))] |> tag "card" |> tag "metric"
+> show (metric "Open" 4) => "Open\n4"
+
+## Layout
+
+Stack views vertically.
+> export col = :(fn [view] -> view) native
+
+Arrange views side by side.
+> export row = :(fn [view] -> view) native
+
+Arrange views in a row-major grid of up to `n` columns.
+> export grid = :(fn int [view] -> view) native
+
+Attach a theme tag to a view (tags accumulate and map to `ki-t-<tag>` CSS classes in HTML).
+> export tag = :(fn view string -> view) native
+
+## Views as text
+
+Convert a view to plain text (for example for an email body), keeping line breaks and dropping styling. Splicing a view into a string (`"\\(view)"`) does the same.
+> export to-text = :(fn view -> string) native
+> to-text (bold ~ read this) => "read this"
+
+Convert a view to self-contained inline-styled HTML (buttons are omitted).
+> export to-html = :(fn view -> string) native
+> to-html (~ Please \(bold ~ read) this & reply) => "Please <b>read</b> this &amp; reply"
+
+## Text styles
+
+Wrap a `:view` with typography or semantic tone. Strings coerce to `:view` automatically, so `bold "Total"` and `success "Paid"` work directly in prose, cards, and `view.table` columns.
+
+Mark a view as bold.
+> export bold = :(fn view -> view) native
+> type-of (bold ~ important) => :view
+> type-of (bold "important") => :view
+
+Mark a view as italic.
+> export italic = :(fn view -> view) native
+
+Mark a view as an inline code chip (`hi` is shorthand for `(backtick ~ hi)`).
+> export backtick = :(fn view -> view) native
+
+Mark a view as muted.
+> export dim = :(fn view -> view) native
+
+Underline a view.
+> export underline = :(fn view -> view) native
+
+Strike through a view.
+> export strikethrough = :(fn view -> view) native
+
+Tone a view as a positive status (theme green).
+> export success = :(fn view -> view) native
+
+Tone a view as a caution status (theme amber).
+> export warning = :(fn view -> view) native
+
+Tone a view as a critical status (theme red).
+> export danger = :(fn view -> view) native
+
+Tone a view as a neutral highlight (theme blue).
+> export info = :(fn view -> view) native
+
+## Controls
+
+Controls specify how a writable value is displayed and edited without changing its type (`toggle false` is still `:bool`). A control works on a literal in the document (edits save to source: `done = toggle false`), on a table column (`|Task (Done |> toggle)|`), or on a `state` default (edits last for the session: `state (toggle false)`).
+
+Render a checkbox for a `:bool`.
+> export toggle = :(face bool) native
+
+Render a slider for a number with minimum, maximum, and step.
+> export slider = :(fn decimal decimal decimal -> (face num)) native
+
+Render a calendar picker for a `:date`.
+> export date-picker = :(face date) native
+
+Render a select control over a list of literal or computed options (`"open" |> choice ["open" "done"]`, `x |> choice (sales.Region |> distinct)`).
+> export choice = :(fn [a] -> (face a)) native
+
+Render a single-line text input for a `:string`.
+> export short-text = :(face string) native
+
+Render a multi-line text area for a `:string` (preserves line breaks).
+> export long-text = :(face string) native
+
+Render an editable prose frame over a `~` block whose edits write back to the document (cannot be wrapped in `state`).
+> export rich-text = :(face view) native
+
+Suppress the inferred editor control for a value without changing its type or explicit formats.
+> export plain = :(face a) native
+
+## State
+
+`state` keeps an editable value in session memory without writing back to the document. Reading the binding returns the default or current override and performs an effect named after the binding, so a `handle` block can override it in scope.
+
+Declare a session-scoped state with default `d` (uses any control attached to `d`, or infers one from its type; `plain` suppresses the inferred control).
+> export state = fn d -> :state {default = d}
+
+Place a `state` or source control in a view without a label (`input pick`).
+> export input = :(fn a -> view) native
+
+Place a `state` or source control in a view with a label (`field "Subject" subject`).
+> export field = :(fn string a -> view) native
+
+Add help text beneath a `field` or `input` view (`field "Work email" email |> hint "Where we send the receipt."`).
+> export hint = :(fn view string -> view) native
+
+Require a non-empty value for a `state` input and show the message when validation fails.
+> export required = :(fn (state a) string -> (state a)) native
+
+`reset s` (or `ui.reset s`) builds a `:(task void)` that clears any session override and validation draft on a `state` binding `s`, restoring its default. Chain several with `task [(reset a) (reset b)]`. Resetting succeeds even while `s` holds an invalid draft.
+
+## Interaction
+
+Render a button that runs a task when clicked.
+> export button = :(fn view (task a) -> view) native
+
+Disable all controls inside a view and attach a reason.
+> export disabled = :(fn view string -> view) native
+
+Keep a view interactive only while `on` is `true`, otherwise disable it with `reason`.
+> export enabled = fn :view content :bool on :string reason ->
+    if on -> content else -> disabled content reason
+
+Ask the host to confirm with a prompt before running an action inside the view.
+> export confirm = :(fn view string -> view) native

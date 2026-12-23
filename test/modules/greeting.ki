@@ -1,0 +1,8 @@
+A module other suites import; `test/import.ki` reads it as `"test/modules/greeting"`.
+
+> export greet = fn name -> "Hello, \(name)!"
+> export planets = |Name Moons| Earth 1 Mars 2
+> export planet-row = :|Name = string Moons = int|
+> export pair = :{first = a second = b}
+> export tree = :(one-of leaf = a branch = {left = (tree a) right = (tree a)})
+> export sample-tree = :(tree int) ('branch {left = ('leaf 3) right = ('leaf 4)})

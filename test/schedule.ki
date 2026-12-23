@@ -1,0 +1,14 @@
+# Schedule
+
+> schedule = import "std/schedule"
+
+> schedule.describe (schedule.daily 08:00)          => "Every day at 08:00"
+> schedule.describe (schedule.weekdays 09:30)       => "Weekdays at 09:30"
+> schedule.describe (schedule.weekly 'monday 08:00) => "Every Monday at 08:00"
+> schedule.describe (schedule.weekly 'friday 17:15) => "Every Friday at 17:15"
+> schedule.describe (schedule.weekly 'sunday 10:00) => "Every Sunday at 10:00"
+> schedule.weekly 'tuesdy 09:00                     => error type_mismatch
+> schedule.describe (schedule.monthly 1 07:05)      => "Monthly on day 1 at 07:05"
+
+> reminder = schedule.every "Weekly check" (schedule.weekly 'monday 08:00) (task (print "ok"))
+> show reminder => "[schedule Weekly check: Every Monday at 08:00]"

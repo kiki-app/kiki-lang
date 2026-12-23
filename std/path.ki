@@ -1,0 +1,53 @@
+# std/path
+
+Slash-separated workspace path helpers (pure string operations with no scheme or drive prefix).
+
+## Path construction
+
+Join two path segments with a single slash; an empty side returns the other unchanged.
+> export join = fn a b ->
+    if a == "" -> b
+    if b == "" -> a
+    else       -> concat (concat (strip-trailing a) "/") (strip-leading b)
+> strip-trailing = fn p ->
+    if string.ends-with p "/" -> strip-trailing (string.slice p 0 (length p - 1))
+    else                      -> p
+> strip-leading = fn p ->
+    if string.starts-with p "/" -> strip-leading (string.slice p 1 (length p))
+    else                        -> p
+> join "notes/" "/2026/plan.md" => "notes/2026/plan.md"
+
+## Path components
+
+Return the last path segment.
+> export basename = fn p ->
+    trimmed = strip-trailing p
+    string.last-index-of trimmed "/" |> (fn null -> trimmed
+                                         fn i    -> string.slice trimmed (i + 1) (length trimmed))
+> basename "notes/2026/plan.md" => "plan.md"
+
+Return the parent path up to the last segment, or `""` at the top level.
+> export dirname = fn p ->
+    trimmed = strip-trailing p
+    string.last-index-of trimmed "/" |> (fn null -> ""
+                                         fn i    -> string.slice trimmed 0 i)
+> dirname "notes/2026/plan.md" => "notes/2026"
+> dirname "plan.md"            => ""
+
+## Extensions
+
+Return the extension after the basename's last dot, or `""` if none (leading dots denote hidden files, not extensions).
+> export extension = fn p ->
+    name = basename p
+    string.last-index-of name "." |> (fn null -> ""
+                                      fn i    -> if i < 1 -> "" else -> string.slice name (i + 1) (length name))
+> extension "notes/plan.md" => "md"
+
+Replace or add the file extension; passing `""` removes it.
+> export with-extension = fn p ext ->
+    e = extension p
+    base = if e == "" -> p
+           else       -> string.slice p 0 (length p - length e - 1)
+    if ext == "" -> base
+    else         -> concat (concat base ".") ext
+> with-extension "notes/plan.md" "html" => "notes/plan.html"

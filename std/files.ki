@@ -1,0 +1,9 @@
+# std/files
+
+Workspace file listing and search as typed tables. Embedding hosts may extend this module with additional file tasks (opening, importing, exporting).
+
+## Collections
+
+`files.list path` lists a mounted folder's direct children as an editable table (folders first). `kind` is `"dir"` or `"file"`, `origin` is `"workspace"` or `"system"`, `locked` is `true` for unreadable files (and folders whose files are all locked), and unavailable directory or system metadata is `null`. Inserting `{name}` creates a file, updating `name` renames it, and deleting rows deletes workspace files.
+
+`files.search pattern` searches the workspace and returns a read-only match table `|path line layer match context target|`, sorted by path and offset. `layer` is `"source"` (authored text), `"display"` (computed output), or `"both"`, and `target` is a `path:start..end` byte-range link. An optional second argument narrows the search with `{scope regex layer}` (`layer` is `"all"`, `"source"`, or `"display"`). Hosts without a search matcher return no matches.

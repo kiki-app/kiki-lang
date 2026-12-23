@@ -1,0 +1,92 @@
+# Recursion
+
+## Generic self-recursion
+
+> fib = fn 0 -> 1
+        fn 1 -> 1
+        fn n -> fib (n - 1) + fib (n - 2)
+> fib 0       => 1
+> fib 1       => 1
+> fib 10      => 89
+> type-of fib => :(fn int -> num)
+
+> twice-fib = fn n -> fib n + fib n
+> twice-fib 10 => 178
+
+> fib2 = fn n -> if n < 2 -> n else -> fib2 (n - 1) + fib2 (n - 2)
+> fib2 10 => 55
+
+> countdown = fn 0 -> 0
+              fn n -> countdown (n - 1)
+> countdown 5      => 0
+> countdown 100000 => 0
+
+> sum-to = fn 0 -> 0
+           fn n -> n + sum-to (n - 1)
+> sum-to 100 => 5050
+
+> ack = fn 0 n -> n + 1
+        fn m 0 -> ack (m - 1) 1
+        fn m n -> ack (m - 1) (ack m (n - 1))
+> ack 2 3 => 9
+> ack 3 3 => 61
+
+A recursive call used at a narrower type than the def returns requires casting the operand beside the call.
+
+> example
+  > f = fn :int n -> if n == 0 -> 1.5 else -> n * f (n - 1)
+  =>
+  > f = fn :int n -> if n == 0 -> 1.5 else -> n * f (n - 1)
+  error the body uses its own recursive call at another type than the definition returns: cast the operand beside the call (e.g. :decimal): :(fn int -> int) vs :(fn int -> decimal)
+> g = fn :int n -> if n == 0 -> 1.5 else -> :decimal n * g (n - 1)
+> g 3 => 9.0
+
+## Recursion through a query
+
+> components = |Item   Part   Qty|
+                Latte  Shot   2
+                Latte  Milk   0.25
+                Shot   Beans  0.018
+> prices = |Item Price| Milk 1.20 Beans 20.00
+> unit-cost = fn :string item ->
+    if length (prices |> filter Item == item) > 0 -> prices |> filter Item == item |> aggregate sum Price
+    else                                          -> components |> filter Item == item |> select C = (Qty * unit-cost Part) |> aggregate sum C
+> unit-cost "Shot"  => 0.36000
+> unit-cost "Latte" => 1.02000
+
+> example
+  > loop = |Item Part Qty| A B 1 B A 1
+  > loop-cost = fn :string item -> loop |> filter Item == item |> select C = (Qty * loop-cost Part) |> aggregate sum C
+  > loop-cost "A"
+  =>
+  > loop = |Item Part Qty| A B 1 B A 1
+  > loop-cost = fn :string item -> loop |> filter Item == item |> select C = (Qty * loop-cost Part) |> aggregate sum C
+  > loop-cost "A"
+  error stack overflow
+
+## Mutual recursion
+
+> is-even = fn :int n -> if n < 1 -> true else -> is-odd (n - 1)
+> is-odd = fn :int n -> if n < 1 -> false else -> is-even (n - 1)
+> is-even 10  => true
+> is-odd 10   => false
+> is-even 101 => false
+
+Mutually recursive defs generalize together, so constraints on one member propagate to the group.
+
+> bounce = fn n v -> if n < 1 -> v else -> carry (n - 1) (v + 1)
+> carry = fn n v -> bounce n v
+> lone = fn n v -> if n < 1 -> v else -> lone (n - 1) (v + 1)
+> type-of bounce == type-of lone => true
+> type-of carry == type-of lone  => true
+
+> bump = fn n v -> if n < 1 -> v else -> settle (n - 1) v
+> settle = fn n v -> bump n v
+> bump 3 "done" => "done"
+> bump 5 42     => 42
+
+> step-a = fn n v -> if n < 1 -> v else -> step-b (n - 1) v
+> step-b = fn n v -> step-c n v
+> step-c = fn n v -> step-a n v
+> step-a 4 "ok" => "ok"
+> step-a 4 99   => 99

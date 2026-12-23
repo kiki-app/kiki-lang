@@ -1,0 +1,29 @@
+# Paths
+
+## Join, basename, and dirname
+
+> path.join "notes" "plan.md"   => "notes/plan.md"
+> path.join "notes/" "/plan.md" => "notes/plan.md"
+> path.join "notes//" "plan.md" => "notes/plan.md"
+> path.join "" "plan.md"        => "plan.md"
+> path.join "notes" ""          => "notes"
+
+> path.basename "notes/2026/plan.md" => "plan.md"
+> path.basename "plan.md"            => "plan.md"
+> path.basename "notes/2026/"        => "2026"
+> path.dirname "notes/2026/plan.md"  => "notes/2026"
+> path.dirname "plan.md"             => ""
+
+## Extensions
+
+A leading dot is a hidden file, not an extension; an empty extension removes it.
+
+> path.extension "notes/plan.md"             => "md"
+> path.extension "notes/plan"                => ""
+> path.extension "notes/.gitignore"          => ""
+> path.extension "a.b/c"                     => ""
+> path.with-extension "notes/plan.md" "html" => "notes/plan.html"
+> path.with-extension "notes/plan" "md"      => "notes/plan.md"
+> path.with-extension "notes/plan.md" ""     => "notes/plan"
+
+> ["a/x.md" "a/y.txt" "b/z.md"] |> filter path.extension $ == "md" |> map path.basename $ => ["x.md" "z.md"]

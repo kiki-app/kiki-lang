@@ -1,0 +1,26 @@
+# std/random
+
+Deterministic, seeded pseudo-random sequences for simulations and Monte Carlo models. Import this module explicitly (`import "std/random"`).
+
+Every function is pure: the same seed and parameters always produce the same sequence, so pages stay reproducible and testable.
+
+## Uniform draws
+
+Generate `n` uniform decimals in `[0, 1)` from an integer seed.
+> export uniforms = :(fn int int -> [decimal]) native
+> length (uniforms 42 5)         => 5
+> uniforms 42 3 == uniforms 42 3 => true
+
+## Normal draws
+
+Generate `n` normally distributed decimals with the given mean and standard deviation.
+> export normals = :(fn int int decimal decimal -> [decimal]) native
+> length (normals 42 10 0.07 0.15)                 => 10
+> normals 42 4 0.07 0.15 == normals 42 4 0.07 0.15 => true
+
+## Integer draws
+
+Generate `n` uniform integers in `[lo, hi)` (`lo` inclusive, `hi` exclusive) from an integer seed.
+> export ints = :(fn int int int int -> [int]) native
+> length (ints 42 6 0 10)        => 6
+> ints 42 5 1 7 == ints 42 5 1 7 => true

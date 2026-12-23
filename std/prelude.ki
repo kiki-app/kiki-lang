@@ -1,0 +1,31 @@
+# std/prelude
+
+Prelude functions are available in every module without a prefix.
+
+## Sequences
+
+Return the length of a sequence (Unicode code points in a string, elements in a list, or rows in a table).
+> export length = :(fn seq -> int) native
+> length (|Name| Alice Bob) => 2
+
+Concatenate two sequences of the same type (strings join bytes, lists append elements, and tables append rows by matching column names; `list.concat` joins a list of sequences).
+> export concat = :(fn seq seq -> seq) native
+> concat [1 2] [3 4] => [1 2 3 4]
+
+Return the first `n` elements of a sequence (characters of a string, elements of a list, or rows of a table).
+> export take = :(fn seq int -> seq) native
+> take [10 20 30] 2 => [10 20]
+
+Drop the first `n` elements of a sequence.
+> export drop = :(fn seq int -> seq) native
+> drop [10 20 30] 2 => [30]
+
+Return the sub-sequence from index `a` (inclusive) to `b` (exclusive), clamping out-of-range bounds.
+> export slice = :(fn seq int int -> seq) native
+> slice [10 20 30 40] 1 3 => [20 30]
+
+## Display
+
+Render any value to its string form.
+> export show = :(fn a -> string) native
+> show 42 => "42"

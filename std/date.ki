@@ -1,0 +1,93 @@
+# std/date
+
+## Date creation
+
+Build a date from year, month, and day, raising `!parse-error` for an impossible date.
+> export of = :(fn int int int -> date !parse-error) native
+> of 2025 6 22 => 2025-06-22
+
+## Date properties
+
+The calendar year of a date.
+> export year = :(fn date -> int) native
+> year 2025-06-18 => 2025
+
+The calendar month of a date (1-12).
+> export month = :(fn date -> int) native
+> month 2025-06-18 => 6
+
+The day of the month of a date (1-31).
+> export day = :(fn date -> int) native
+> day 2025-06-18 => 18
+
+The day of week of a date (0 = Monday, 6 = Sunday).
+> export weekday = :(fn date -> int) native
+> weekday 2025-06-18 => 2
+
+Monday (`0`), matching `date.weekday`.
+> export mon = 0
+
+Tuesday (`1`), matching `date.weekday`.
+> export tue = 1
+
+Wednesday (`2`), matching `date.weekday`.
+> export wed = 2
+
+Thursday (`3`), matching `date.weekday`.
+> export thu = 3
+
+Friday (`4`), matching `date.weekday`.
+> export fri = 4
+
+Saturday (`5`), matching `date.weekday`.
+> export sat = 5
+
+Sunday (`6`), matching `date.weekday`.
+> export sun = 6
+> weekday 2025-06-18 == wed => true
+
+The calendar quarter of a date (1-4).
+> export quarter = :(fn date -> int) native
+> quarter 2025-06-18 => 2
+
+## Date arithmetic
+
+Shift a date by whole days. Adding a duration does the same; this form reads better in a pipeline.
+> export add-days = :(fn date int -> date) native
+> add-days 2025-06-18 14 => 2025-07-02
+
+Shift a date by Monday-Friday workdays, skipping Saturdays and Sundays.
+> export add-workdays = :(fn date int -> date) native
+> add-workdays 2026-11-06 1 => 2026-11-09
+> add-workdays 2026-11-04 3 => 2026-11-09
+
+Shift a date by calendar months, clamping the day to the target month's length.
+> export add-months = :(fn date int -> date) native
+> add-months 2025-01-31 1 => 2025-02-28
+
+Shift a date by calendar years, clamping Feb 29 to Feb 28 outside leap years.
+> export add-years = :(fn date int -> date) native
+> add-years 2024-02-29 1 => 2025-02-28
+
+Whole calendar months from `start` to `end` (negative when `end` precedes `start`).
+> export months-between = :(fn date date -> int) native
+> months-between 2023-03-02 2026-09-01 => 41
+> months-between 2023-09-02 2026-09-01 => 35
+
+## Week and month boundaries
+
+The Monday of a date's week.
+> export week-start = :(fn date -> date) native
+> week-start 2025-06-18 => 2025-06-16
+
+The number of days in a date's calendar month.
+> export days-in-month = :(fn date -> int) native
+> days-in-month 2024-02-10 => 29
+
+The first day of a date's month.
+> export month-start = :(fn date -> date) native
+> month-start 2025-06-18 => 2025-06-01
+
+The last day of a date's month.
+> export month-end = :(fn date -> date) native
+> month-end 2024-02-10 => 2024-02-29

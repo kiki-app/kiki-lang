@@ -1,0 +1,8 @@
+Filter a text file (arg 0) by a pattern read from stdin.
+
+> grep = fn needle text ->
+    string.lines text |> filter string.contains $ needle |> map print $
+
+> main = fn ->
+    text = io.read-text io.args.0
+    grep (io.read-line or-else "") text

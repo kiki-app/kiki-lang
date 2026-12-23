@@ -1,0 +1,37 @@
+# std/table
+
+Table conversion, inspection, keys, owners, and column labels (`label` is also available without a prefix).
+
+## Table data
+
+Serialize a table to CSV `:bytes`.
+> export to-csv = :(fn a -> bytes) native
+> io.decode (to-csv (|Name Age| Alice 30)) => "Name,Age\nAlice,30\n"
+
+Return the column names of a table in written order.
+> export columns = :(fn a -> [string]) native
+> columns (|Name Age| Alice 30) => ["Name" "Age"]
+
+`table.of records` converts a list of records into a read-only table: rows must share one closed record type, and columns follow the written field order.
+
+## Keys
+
+Mark a table's row-identity column with `@key` (`|@key Id Child Age|`). Keys are stored as plain text so they survive copying, exporting, and rewriting. Duplicate keys are kept and flagged with warnings. Omitting a string `@key` column in `table.insert` generates a fresh key automatically.
+
+Generate an eight-character random key (a letter followed by letters and digits) for a new row (`table.insert t [{Id = table.new-key ...}]`). Performs the `!new-key` effect.
+> export new-key = :string !new-key
+
+Return the next numbered code after the highest matching entry in `codes` (for example `"C09"` from `["C01" "C08"]` with prefix `"C"` and width `2`, or `"C01"` if none match). Non-matching strings are ignored, and numbers wider than `digits` grow naturally.
+> export next-code = :(fn [string] string int -> string) native
+> next-code ["C01" "C08"] "C" 2 => "C09"
+> next-code [] "H" 3            => "H001"
+> next-code ["E99"] "E" 2       => "E100"
+
+## Owners
+
+Mark a row-ownership column with `@owner` (`|@key Id Child @owner Email ...|`, typed as `:email`). Workspace access policies use this column to scope `:own` rules to the signed-in user. A table may have at most one `@owner` column.
+
+## Labels
+
+Set the display header for a column without renaming its identifier (`|Name (LastContact |> label "Last contact")|`). Labels propagate through `select`, while reducers (`sum`) and scalar references keep formats and drop the label; a second `label` replaces the first.
+> export label = :(fn string -> (face a)) native

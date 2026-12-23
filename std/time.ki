@@ -1,0 +1,25 @@
+# std/time
+
+## Time properties
+
+The hour of a time (0-23).
+> export hour = :(fn time -> int) native
+> hour 14:30:00 => 14
+
+The minute of a time (0-59).
+> export minute = :(fn time -> int) native
+> minute 14:30:25 => 30
+
+The second of a time (0-59).
+> export second = :(fn time -> int) native
+> second 14:30:25 => 25
+
+## Timestamp properties
+
+The civil date of a timestamp.
+> export date-of = :(fn timestamp -> date) native
+> date-of 2025-12-31T23:59:59 => 2025-12-31
+
+The clock time of a timestamp.
+> export time-of = :(fn timestamp -> time) native
+> time-of 2025-12-31T23:59:59 => 23:59:59

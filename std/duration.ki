@@ -1,0 +1,22 @@
+# std/duration
+
+A duration is the difference of two dates, times, or timestamps (`2025-01-10 - 2025-01-01` is `9d`), or a literal such as `36h`. These functions read it in whole units, truncating toward zero.
+
+## Duration units
+
+Whole days in a duration.
+> export days = :(fn duration -> int) native
+> days (2025-01-10 - 2025-01-01) => 9
+> days 36h                       => 1
+
+Whole hours in a duration.
+> export hours = :(fn duration -> int) native
+> hours 1d => 24
+
+Whole minutes in a duration.
+> export minutes = :(fn duration -> int) native
+> minutes 1h30m => 90
+
+Whole seconds in a duration.
+> export seconds = :(fn duration -> int) native
+> seconds 2m => 120

@@ -1,0 +1,94 @@
+> set {view = 'app cell = 'both}
+
+# Effects
+
+An effect is a typed signal that an expression needs handling from its surrounding context. Errors, missing values, session state, and I/O all use the same mechanism:
+
+- \(bold "Errors and missing values:") abort or supply a fallback (`!div-by-zero`, `!parse-error`, `!null`).
+- \(bold "Session state:") read a value that UI controls or a surrounding `handle` can override (`state`).
+- \(bold "Files, CLI, and host actions:") read or write external data (`!read`, `!write`, `!stdin`, `!host`; see `doc/program.ki`).
+
+## Handle and resume
+
+`handle` intercepts one effect for the remaining expressions in its block.
+
+Built-in error effects (`!div-by-zero`, `!parse-error`, `!null`) abort and cannot be resumed; the handler's result replaces the handled expression:
+
+> handle !div-by-zero -> 100
+  10 / 0 + 1
+
+Any custom `!name` effect can be resumed with `resume`, continuing from the raise site with a value (and optional payload):
+
+> handle !fallback -> resume 100
+  !fallback + 1
+
+> handle !ask n -> resume (n + 1)
+  !ask 10 + !ask 20
+
+When handlers nest, the nearest matching handler runs:
+
+> handle !fallback -> resume 100
+  handle !fallback -> resume 200
+  1 + !fallback
+
+An unhandled effect fails the cell with an error (`=> !effect` asserts it in tests):
+
+> 1 / 0 => !div-by-zero
+
+## Nulls
+
+Reading an empty optional where a plain value is required, or indexing past the end of a list or table, raises `!null`:
+
+> missing = :int? null
+> missing + 1 => !null
+> [1 2 3].5   => !null
+
+`!null` aborts the handled expression. `or-else` is shorthand for handling `!null` around its left operand (and is lazy, running its right side only when needed):
+
+> handle !null -> 0
+  missing + 1
+
+> (missing or-else 0) + 1
+> [1 2 3].5 or-else 0
+
+## State
+
+`state` declares an adjustable value with a default. Reading it performs an effect named after the binding, so a `handle` block can test alternate scenarios without modifying the baseline:
+
+> growth = state 1.2
+> revenue = 100.0 * growth
+> revenue
+
+> handle !growth current -> resume 2.0
+  100.0 * growth
+
+The handler receives the current live value (the user's input, or the default), so scenarios can also apply relative changes:
+
+> handle !growth current -> resume (current + 0.8)
+  100.0 * growth
+
+Place `state` bindings in a page with `input` or `field` to render interactive UI controls (see `doc/ui.ki`).
+
+## Effects in function types
+
+A function type lists the effects its body can perform. Handling an effect inside the function removes it from the signature:
+
+> mod = fn x y -> x % y
+> type-of mod
+
+> safe-mod = fn x y ->
+    handle !div-by-zero -> 0
+    x % y
+> type-of safe-mod
+
+## Custom effects
+
+There is no fixed list of effect names: performing `!name` sends a request that any enclosing `handle !name` can intercept and resume:
+
+> total-price = fn x -> x + !tax x
+> handle !tax subtotal -> resume (subtotal * 0.07)
+  total-price 100
+
+## Where next
+
+- `doc/program.ki` — `:(task ...)` values, file I/O, CLI programs, and host capabilities

@@ -1,0 +1,200 @@
+# Types
+
+## Type values and round-tripping
+
+> type-of 12                        => :int
+> type-of 1.2                       => :decimal
+> type-of true                      => :bool
+> type-of (1 + 2.0)                 => :decimal
+> type-of "hi"                      => :string
+> type-of [1 2]                     => :[int]
+> type-of [[true]]                  => :[[bool]]
+> type-of (type-of 1)               => :type
+> type-of {name = "alice" age = 20} => :{name = string age = int}
+> type-of {1 2.5}                   => :{int decimal}
+
+> :int                          => :int
+> :[int]                        => :[int]
+> :{name = string age = int}    => :{name = string age = int}
+> :(fn a -> a)                  => :(fn a -> a)
+> :(fn [a] -> a)                => :(fn [a] -> a)
+> :(fn int? -> int)             => :(fn int? -> int)
+> :(fn int -> int !div-by-zero) => :(fn int -> int !div-by-zero)
+> :(one-of red green blue)      => :(one-of red green blue)
+> :(one-of some = a none)       => :(one-of some = a none)
+> :|Name = string Age = int|    => :|Name = string Age = int|
+> :(fn |Id = int| -> [int])     => :(fn |Id = int| -> [int])
+> :(fn (fn a -> a) -> a)        => :(fn (fn a -> a) -> a)
+
+## Named types
+
+A named type is strictly nominal against other names and structural types; bare literals adopt constrained brands, casts brand/unbrand symmetrically, nested constructors inherit the outer nominal cast, and field access, indexing, query verbs, and inline matchers unfold one layer.
+
+> celsius = :int
+> fahrenheit = :int
+> :celsius 5                  => :celsius 5
+> :int (:celsius 5)           => 5
+> show (:celsius 5)           => "5"
+> :celsius 5 == :fahrenheit 5 => error type_mismatch
+> n = 5
+> :celsius 5 == n => error type_mismatch
+> :celsius 5 == 5 => true
+> :celsius 5 + 1  => :celsius 6
+
+> shape = :(one-of circle = decimal rect = int)
+> other-shape = :(one-of circle = decimal rect = int)
+> type-of (:shape ('circle 2.0)) => :shape
+> take-other = fn :other-shape o -> 1
+> take-other (:shape ('circle 2.0)) => error type_mismatch
+
+> tree = :(one-of leaf = int node = {l = tree r = tree})
+> tree                      => :tree
+> type-of (:tree ('leaf 5)) => :tree
+> type-of (:tree ('node {l = ('leaf 1) r = ('leaf 2)})) => :tree
+
+> chain = :(one-of end link = chain)
+> show (:chain ('link ('link 'end)))                     => "'link 'link 'end"
+> show (:chain ('link (:chain ('link (:chain 'end)))))   => "'link 'link 'end"
+
+Named table types unfold for query verbs and indexing; verb results stay structural.
+
+> sale = :|Item = string Amount = int|
+> sales = :sale (|Item Amount| Beans 10 Tea 4)
+> type-of sales                                               => :sale
+> sales |> filter Amount > 5                                  => |Item Amount| Beans 10
+> type-of (sales |> filter Amount > 5)                        => :|Item = string Amount = int|
+> sales |> extend Double = (Amount * 2) |> select Item Double => |Item Double| Beans 20 Tea 8
+> sales |> aggregate sum Amount                               => 14
+> sales.Amount.1                                              => 4
+> sales.0.Item                                                => "Beans"
+> count-big = fn :sale t -> t |> filter Amount > 5 |> aggregate count
+> count-big sales                                                           => 1
+> |Item| Tea |> embed sales Item |> select Item N = (aggregate inner count) => |Item N| Tea 1
+
+> pos = :{x = int y = int}
+> dir = :{x = int y = int}
+> :pos {x = 1 y = 2} == :dir {x = 1 y = 2}              => error type_mismatch
+> :pos {x = 1 y = 2} == {x = 1 y = 2}                   => error type_mismatch
+> [(:pos {x = 1 y = 2}) {x = 1 y = 2} (:dir {x = 1 y = 2})] => error type_mismatch
+> take-pos = fn :pos p -> p.x
+> take-pos {x = 1 y = 2}                                => 1
+> raw-pos = {x = 1 y = 2}
+> take-pos raw-pos                                      => error type_mismatch
+> :{x = int y = int} (:pos {x = 1 y = 2})               => {x = 1 y = 2}
+> :dir (:pos {x = 1 y = 2})                             => error invalid_cast
+> figure = :(one-of circle = decimal square = int)
+> name-of = fn :figure ('circle r) -> "c"
+            fn :figure ('square s) -> "s"
+> type-of name-of               => :(fn figure -> string)
+> name-of ('circle 2.0)         => "c"
+> name-of (:figure 'circle 2.0) => "c"
+> raw-fig = 'circle 2.0
+> name-of raw-fig               => error type_mismatch
+> raw-name = fn 'circle r -> "c"
+             fn 'square s -> "s"
+> raw-name (:figure 'circle 2.0) => error type_mismatch
+
+Typed patterns unfold nominal records, scalars, and variants directly, and higher-order calls propagate nominal parameter types into inline lambdas.
+
+> pos-sum = fn :pos {x y} -> x + y
+> type-of pos-sum              => :(fn pos -> int)
+> pos-sum (:pos {x = 3 y = 4}) => 7
+> temp-label = fn :celsius 0 -> "freezing"
+               fn :celsius _ -> "other"
+> temp-label (:celsius 0) => "freezing"
+> temp-label (:celsius 5) => "other"
+> pts = [(:pos {x = 1 y = 2}) (:pos {x = 3 y = 4})]
+> list.fold pts (fn acc p -> acc + p.x) 0 => 4
+> figs = [(:figure 'circle 2.0) (:figure 'square 3)]
+> list.any figs (fn 'circle r -> r > 1.5 fn 'square s -> s > 5) => true
+
+Multi-clause results widen int to decimal in either clause order.
+
+> area-of = fn 'circle :decimal r -> r * r
+            fn 'square :int s     -> s
+> type-of area-of        => :(fn (one-of circle = decimal square = int) -> decimal)
+> area-of ('circle 2.0)  => 4.00
+> area-of ('square 3)    => :decimal 3
+> area-rev = fn 'square :int s     -> s
+             fn 'circle :decimal r -> r * r
+> area-rev ('square 3) => :decimal 3
+> fig-area = fn :figure ('circle r) -> r * r
+             fn :figure ('square s) -> s
+> type-of fig-area                => :(fn figure -> decimal)
+> fig-area (:figure 'circle 2.0)  => 4.00
+> fig-area (:figure 'square 3)    => :decimal 3
+
+A lexical type binding shadows a single-letter type variable, while an ordinary value binding does not.
+
+> s = :|A = int B = string|
+> type-of (:s (|A B| 1 "hi")) => :s
+> a = 10
+> poly-id = fn :a x -> x
+> type-of poly-id => :(fn a -> a)
+
+## Parameterized types
+
+> pair = :{first = a second = b}
+> p = :(pair int string) {first = 1 second = "hi"}
+> type-of p => :(pair int string)
+> p.first   => 1
+> p.second  => "hi"
+> fst = fn :(pair a b) x -> x.first
+> type-of fst => :(fn (pair a b) -> a)
+> fst p       => 1
+
+Implicit type parameters sort alphabetically (so reordering fields does not swap parameter order); `:(type ... -> ...)` overrides order, names, or adds phantom parameters.
+
+> flipped = :{second = b first = a}
+> fp = :(flipped int string) {second = "hi" first = 1}
+> fp.first  => 1
+> fp.second => "hi"
+> explicit-pair = :(type second first -> {s = second f = first})
+> ep = :(explicit-pair string int) {s = "hi" f = 1}
+> ep.s => "hi"
+> ep.f => 1
+> tagged = :(type tag -> int)
+> :(tagged string) 5 == :(tagged string) 5 => true
+> :(tagged string) 5 == :(tagged int) 5    => error type_mismatch
+
+> box1 = :{val = a}
+> box2 = :{val = a}
+> :(box1 int) {val = 1} == :(box1 int) {val = 1} => true
+> :(box1 int) {val = 1} == :(box2 int) {val = 1} => error type_mismatch
+> :(pair int)                                    => error arity_mismatch
+> :pair                                          => error arity_mismatch
+
+> result = :(one-of ok = a err = b)
+> unwrap-res = fn :(result a b) ('ok x) _  -> x
+               fn :(result a b) ('err _) d -> d
+> unwrap-res (:(result int string) ('ok 42)) 0    => 42
+> unwrap-res (:(result int string) ('err "no")) 0 => 0
+
+> ptree = :(one-of leaf = a node = {left = (ptree a) right = (ptree a)})
+> pt = :(ptree int) ('node {left = ('leaf 1) right = ('leaf 2)})
+> type-of pt => :(ptree int)
+> sum-ptree = fn :(ptree num) ('leaf n)            -> n
+              fn :(ptree num) ('node {left right}) -> sum-ptree left + sum-ptree right
+> sum-ptree pt => 3
+> sum-ptree ('node {left = ('leaf 1.5) right = ('leaf 2.5)}) => 4.0
+> sum-ptree (:(ptree decimal) ('node {left = ('leaf 1.5) right = ('leaf 2.5)})) => 4.0
+> left-leaf = fn :(ptree int) ('node {left = ('leaf n) right = _}) -> n
+              fn :(ptree int) _                                    -> 0
+> left-leaf pt => 1
+
+> kv = :|Key = a Val = b|
+> kv-rows = :(kv string int) (|Key Val| a 10 b 20)
+> type-of kv-rows                                 => :(kv string int)
+> kv-rows |> filter Val > 15 |> aggregate sum Val => 20
+
+## Type constraints
+
+> double-num = fn x -> x + x
+> eq-pair = fn x y -> x == y
+> lt-pair = fn x y -> x < y
+> div-pair = fn x y -> x / y
+> double-num true    => error type_mismatch
+> type-of double-num => :(fn num -> num)
+> type-of eq-pair    => :(fn eq eq -> bool)
+> type-of lt-pair    => :(fn ord ord -> bool)
+> type-of div-pair   => :(fn frac frac -> frac !div-by-zero)

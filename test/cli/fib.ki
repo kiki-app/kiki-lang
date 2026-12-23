@@ -1,0 +1,7 @@
+> fib = fn 0 -> 1
+        fn 1 -> 1
+        fn n -> fib (n - 1) + fib (n - 2)
+
+> main = fn ->
+    n = parse.int (io.read-line or-else "0")
+    print (fib n)

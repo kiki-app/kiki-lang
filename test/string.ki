@@ -1,0 +1,186 @@
+# Strings
+
+## Split, lines, words, and chars
+
+> parts = string.split "a,b,c" ","
+> parts         => ["a" "b" "c"]
+> parts.0       => "a"
+> parts.2       => "c"
+> type-of parts => :[string]
+
+> string.split "one,,three" ","                 => ["one" "" "three"]
+> string.split "a," ","                         => ["a" ""]
+> string.split "nosep" ","                      => ["nosep"]
+> string.split "alpha :: beta :: gamma" " :: "  => ["alpha" "beta" "gamma"]
+> string.split "a long piece of text,short" "," => ["a long piece of text" "short"]
+> string.split "abc" ""                         => ["abc"]
+
+> string.split "c a b a" " " |> reverse  => ["a" "b" "a" "c"]
+> string.split "c a b a" " " |> distinct => ["c" "a" "b"]
+> (string.split "a,b,c,d,e" ",").1..3    => ["b" "c"]
+
+> string.lines "one line"               => ["one line"]
+> type-of (string.lines "x")            => :[string]
+> string.non-blank-lines "a\n\n  \nb\n" => ["a" "b"]
+> string.non-blank-lines "   "          => []
+
+> string.words "  the   quick brown  " => ["the" "quick" "brown"]
+> string.words "one"                   => ["one"]
+> string.words "   "                   => []
+> string.words "c a b a" |> distinct   => ["c" "a" "b"]
+
+> string.chars "abc"              => ["a" "b" "c"]
+> string.chars "café"             => ["c" "a" "f" "é"]
+> string.chars "héllo" |> reverse => ["o" "l" "l" "é" "h"]
+> string.chars "café" |> distinct => ["c" "a" "f" "é"]
+
+## String operations
+
+> string.trim "  spaced  "              => "spaced"
+> string.trim "tight"                   => "tight"
+> string.trim-start "  hi  "            => "hi  "
+> string.trim-end "  hi  "              => "  hi"
+> string.is-blank "   "                 => true
+> string.is-blank "  hi  "              => false
+> string.is-non-blank "  hi  "          => true
+> string.url-encode "Tom & Ann's café?" => "Tom%20%26%20Ann%27s%20caf%C3%A9%3F"
+> string.url-encode "a-b_c.d~e"         => "a-b_c.d~e"
+> string.to-upper "Hello, World"        => "HELLO, WORLD"
+> string.to-lower "Hello, World"        => "hello, world"
+> string.replace "a.b.a.b" "a" "X"      => "X.b.X.b"
+> string.replace "aaa" "aa" "b"         => "ba"
+> string.replace "no match" "z" "Q"     => "no match"
+
+> string.contains "hello" "ell"                             => true
+> string.contains "hello" "z"                               => false
+> string.starts-with "hello" "he"                           => true
+> string.starts-with "hello" "lo"                           => false
+> string.ends-with "hello" "lo"                             => true
+> string.index-of "hello" "l"                               => :int? 2
+> string.index-of "hello" "l" == 2                          => true
+> 2 == string.index-of "hello" "l"                          => true
+> string.index-of "hello" "z"                               => null
+> string.index-of "café!" "!"                               => :int? 4
+> type-of string.index-of                                   => :(fn string string -> int?)
+> string.last-index-of "a.b.c" "."                          => :int? 3
+> string.last-index-of "café.é" "é"                         => :int? 5
+> string.last-index-of "abc" "z"                            => null
+> |S| "café!" "abc" |> select Pos = (string.index-of S "!") => |:int? Pos| (:int? 4) _
+
+> string.slice "hello" 1 3  => "el"
+> string.slice "hello" 0 99 => "hello"
+> string.slice "hello" 3 2  => ""
+> string.slice "hello" -2 2 => "he"
+> string.slice "café!" 2 4  => "fé"
+> string.slice "日本語" 1 3 => "本語"
+> "café!" |> take 4         => "café"
+> "café!" |> drop 2         => "fé!"
+> key-value = "region=west"
+> string.slice key-value 0 (string.index-of key-value "=" or-else 0) => "region"
+> label-val = "café=latte"
+> string.slice label-val 0 (string.index-of label-val "=" or-else 0) => "café"
+
+> string.repeat "ab" 3            => "ababab"
+> string.repeat "x" 0             => ""
+> string.pad-start "7" 3 "0"      => "007"
+> string.pad-start "1234" 3 "0"   => "1234"
+> string.pad-end "7" 3 " "        => "7  "
+> string.pad-start "1" 4 "ab"     => "aba1"
+> string.pad-start "1" 3 ""       => "1"
+> string.pad-start "é" 3 "·"      => "··é"
+> string.pad-end "café" 6 "·!"    => "café·!"
+> string.pad-start "é" 4 "日本語" => "日本語é"
+
+> example
+  > string.repeat "ab" 6000000
+  > string.pad-start "x" 20000000 "-"
+  =>
+  > string.repeat "ab" 6000000
+  error repeat: the result would be 12000000 characters, more than the 10000000 one call may make
+  > string.pad-start "x" 20000000 "-"
+  error pad: a width of 20000000 is more than the 10000000 one call may make
+
+> string.join ["a" "b" "c"] ", "               => "a, b, c"
+> string.join (string.split "x:y:z" ":") "-"   => "x-y-z"
+> string.join (string.words "  one  two ") " " => "one two"
+> string.join [] ","                           => ""
+
+## Length and concat
+
+> length "hello"                                         => 5
+> length ""                                              => 0
+> length "café"                                          => 4
+> length "日本語"                                        => 3
+> string.byte-length "café"                              => 5
+> io.size (io.encode "café")                             => 5
+> (|Word| "café" "日本語" |> select N = (length Word)).N => [4 3]
+> concat "foo" "bar"                                     => "foobar"
+> concat "" "x"                                          => "x"
+> type-of length                                         => :(fn seq -> int)
+> type-of concat                                         => :(fn seq seq -> seq)
+
+> concat "a" [1]        => error type_mismatch
+> length 5              => error type_mismatch
+> list.concat ["a" "b"] => "ab"
+> concat "a" "b" "c"    => error arity_mismatch
+
+> "hello world" |> length   => 11
+> "a" |> concat "b"         => "ab"
+> length (concat "ab" "cd") => 4
+> greet = fn n -> concat "hi " n
+> greet "ada"          => "hi ada"
+> length (greet "ada") => 6
+
+## Interpolation and escapes
+
+> n = 3
+> w = 5
+> "lines=\(n) words=\(w)" => "lines=3 words=5"
+> "plain text"            => "plain text"
+> type-of "x=\(n)"        => :string
+> length "x=\(n)"         => 3
+> p = {name = "Ada" age = 20}
+> "name \(p.name) age \(p.age)" => "name Ada age 20"
+> "sum \(n + w)"                => "sum 8"
+> "a\(n)b\(w)c"                 => "a3b5c"
+> "dec \(1.50)"                 => "dec 1.50"
+> "list \([1 2 3])"             => "list [1 2 3]"
+> "nested \(concat "x" "y")"    => "nested xy"
+
+> found = |K Name| a Ada
+> joined = |K| a b |> lookup found K
+> "hello \(joined.0.Name)" => "hello Ada"
+> "hello \(joined.1.Name)" => "hello null"
+
+Formatted values splice as displayed while `show` and arithmetic keep the canonical value.
+
+> usd = format.money "USD"
+> month = format.date "MMM yy"
+> pct = format.percent 1
+> "takes \(4440.173 |> usd) below"              => "takes $4,440.17 below"
+> "since \(2025-11-01 |> month)"                => "since Nov 25"
+> "on \(2025-11-01 |> format.date "EEE d MMM")" => "on Sat 1 Nov"
+> "owed \(-5 |> format.money "CHF")"            => "owed -CHF 5.00"
+> "share \(0.25 |> pct)"                        => "share 25.0%"
+> show (4440.173 |> usd)                        => "4440.173"
+
+> owed = 2698.8 |> usd
+> "owed \(owed)"                        => "owed $2,698.80"
+> "half \(owed / 2)"                    => "half 1349.4"
+> |A| 1.5 2 |> select T = "\(A |> usd)" => |T| "$1.50" "$2.00"
+
+> type-of (fn s -> "got \(parse.int s)") => :(fn string -> string !parse-error)
+> "real \(n) and held \\(n)"             => "real 3 and held \\(n)"
+
+Unrecognized backslash escapes keep both bytes; `~~` strings are verbatim.
+
+> length "a\nb"                                        => 3
+> length "say \"hi\""                                  => 8
+> length "back\\slash"                                 => 10
+> "back\\slash" == concat "back" (concat "\\" "slash") => true
+> length "no \q here"                                  => 10
+> "no \q here" == (~~ no \q here)                      => true
+> string.lines "one\ntwo"       => ["one" "two"]
+> string.chars "x\ty"           => ["x" "\t" "y"]
+> string.lines "line\nval=\(n)" => ["line" "val=3"]
+> length (~~ a\nb)                                     => 4

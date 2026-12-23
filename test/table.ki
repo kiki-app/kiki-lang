@@ -1,0 +1,338 @@
+# Tables
+
+## Literals, indexing, and slicing
+
+> people = |Name Age| Alice 30 Bob 25
+> people.Age.1     => 25
+> people.0.Age + 1 => 31
+> type-of people   => :|Name = string Age = int|
+
+> (people |> filter Age > 26).0 => {Name = "Alice" Age = 30}
+> (people |> sort Age).0..1     => |Name Age| Bob 25
+> first-of = fn n -> (people |> filter Name == n).0
+> (first-of "Bob").Age => 25
+
+> empty = |:string Name :int Age|
+> length empty  => 0
+> type-of empty => :|Name = string Age = int|
+
+Whitespace separates cells, so infix operators do not span cells; parenthesize computed cells or bindings.
+
+> balances = |Name Delta| Alice -5 Bob -6
+> balances |> aggregate sum Delta => -11
+> |A| _ -0                        => |A| _ 0
+> |A| _ (0 * 5)                   => |A| _ 0
+> |A| (1 + 2) (2 * 3)             => |A| 3 6
+
+> room-seats = 4
+> |Word| room-seats                              => |Word| room-seats
+> |Room Seats| Toddlers (room-seats) Preschool 6 => |Room Seats| Toddlers 4 Preschool 6
+
+> |A B| 1 2 3 4 |> select A => |A| 1 3
+> ledger = |X   Y|
+            -1  2
+            3   -4
+    |> select X
+> ledger => |X| -1 3
+
+> crew = |Name Age| Alice 30 Bob 25 Cara 40 Dan 22
+> crew.0..2                                   => |Name Age| Alice 30 Bob 25
+> crew.2..                                    => |Name Age| Cara 40 Dan 22
+> crew.1..3 |> select Name                    => |Name| Bob Cara
+> type-of crew.0..2                           => :|Name = string Age = int|
+> crew.1..3 |> filter Age > 30 |> select Name => |Name| Cara
+> crew.1..3 |> select Doubled = (Age + Age)   => |Doubled| 50 80
+> crew.1..3 |> aggregate sum Age              => 65
+
+> prices = |Item Cost| Coffee 3.50 Tea 2.00
+> prices.Cost.0                  => 3.50
+> type-of prices                 => :|Item = string Cost = decimal|
+> :decimal people.0.Age          => 30
+> type-of (:float prices.Cost.0) => :float
+> :float prices.Cost.0 == 3.5e0  => true
+
+> example
+  > |Name| Alice Bob
+  =>
+  > |Name| Alice Bob
+  Name
+  Alice
+  Bob
+
+## Optional and variant columns
+
+`_` denotes `null` in a literal table. Aggregates ignore nulls: `sum`/`product` return `0`/`1`, `count`/`count-distinct` return `0`, and partial reducers (`min`, `max`, `avg`) return `null`.
+
+> maybe = |Name :int? Age| Alice _ Bob (:int? 25) Cara (:int? 25)
+> maybe.Age.0                                => null
+> maybe.Age.1                                => :int? 25
+> maybe |> filter Age == :int? 25            => |Name :int? Age| Bob (:int? 25) Cara (:int? 25)
+> maybe |> aggregate sum Age                 => 50
+> maybe |> aggregate avg Age                 => :decimal? 25
+> type-of (maybe |> aggregate sum Age)       => :int
+> maybe |> select Name Age = (Age or-else 0) => |Name Age| Alice 0 Bob 25 Cara 25
+
+> priced = |Item Price Note| Shot _ _ Latte 5.25 "board"
+> priced.0.Item => "Shot"
+> priced.1.Note => :string? "board"
+
+> statement = |Date Description Out In| "2025-11-01" "WIRE FEE" 25 _ Totals _ 25 _
+> statement |> filter not (Date == "Totals") |> select Day = (parse.date Date) Description => |Day :string? Description| 2025-11-01 (:string? "WIRE FEE")
+> missing-age = 99
+> maybe |> select Name Age = (Age or-else missing-age) => |Name Age| Alice 99 Bob 25 Cara 25
+> nicknames = |Name :string? Nick| Alice _ Bob (:string? "Bobby")
+> nicknames |> select Name Nick = (Nick or-else "-") => |Name Nick| Alice "-" Bob Bobby
+> only-null = |Name :int? Age| Alice _
+> only-null |> aggregate sum Age                                       => 0
+> only-null |> aggregate product Age                                   => 1
+> only-null |> aggregate min Age                                       => null
+> maybe |> group Age n = count present = (count Age) total = (sum Age) => |:int? Age n present total| _ 1 0 0 (:int? 25) 2 2 50
+> type-of (|Name :int? Age| Alice 30 Bob _)                            => :|Name = string Age = int?|
+> type-of (|Name Age| Alice 30 Bob _)                                  => :|Name = string Age = int?|
+> (|:string? A| _ "_").A.1                                             => :string? "_"
+
+> priority = :(one-of low medium high)
+> tasks = |:priority Priority Task| (:priority 'low) A (:priority 'high) B (:priority 'medium) C
+> tasks |> filter Priority == :priority 'high => |:priority Priority Task| (:priority 'high) B
+> tasks |> group Priority Count = count       => |:priority Priority Count| (:priority 'low) 1 (:priority 'medium) 1 (:priority 'high) 1
+> maybe-priority = |:priority? Priority| _ (:priority? (:priority 'low)) (:priority? (:priority 'high))
+> maybe-priority.Priority.0 => null
+> maybe-priority.Priority.1 => :priority? (:priority 'low)
+
+> shape = :(one-of circle = decimal square = int empty)
+> shapes = |:shape Shape Name| (:shape ('circle 2.0)) A (:shape ('square 3)) B (:shape 'empty) C
+> shapes |> filter Shape == :shape ('circle 2.0) => |:shape Shape Name| (:shape ('circle 2.0)) A
+
+Zero cells in optional columns and negated literals stay distinct from null when constant-baked; an all-null column stays polymorphic across uses.
+
+> zero-null = |A| 0 _ 7
+> zero-null                                     => |:int? A| (:int? 0) _ (:int? 7)
+> zero-null |> aggregate count A                => 2
+> zero-null |> aggregate sum A                  => 7
+> zero-null |> filter A == 0 |> aggregate count => 1
+> |A| -5 (--2) -0 |> aggregate sum A            => -3
+> |D| -1.25 2.5 |> aggregate sum D              => 1.25
+
+> all-null = |A B| _ -0
+> all-null |> aggregate count => 1
+> all-null                    => |A B| _ 0
+
+> |:string Name :int Age| Alice _ |> aggregate count => 0
+
+## Rows that do not fit
+
+A malformed row is set aside with a warning while valid rows still load. Unannotated columns infer by majority consensus across rows (breaking ties toward the first row), with int widening to decimal.
+
+> example
+  > |:int Age| "x"
+  =>
+  > |:int Age| "x"
+  warning table row set aside: a cell does not match its column: :int vs :string
+  Age
+
+> example
+  > |Name Age| Alice
+  =>
+  > |Name Age| Alice
+  warning table row set aside: wrong number of cells: expected 2, got 1
+  Name Age
+
+> whole = 18400
+> part = 2.5
+> openings = |Quarter Opening| Q4 (whole) Q1 (part)
+> type-of openings                       => :|Quarter = string Opening = decimal|
+> openings |> aggregate sum Opening      => 18402.5
+> type-of (|Q V| a (whole) b _ c (part)) => :|Q = string V = decimal?|
+
+> started = |Name   Age|
+             Alice  30
+             Bob    25
+             Cara
+             Dan    22
+> started |> aggregate count => 3
+> started |> select Name     => |Name| Alice Bob Dan
+
+A string column accepts any token verbatim so codes, zips, or IDs keep their spelling; `_` still requires an optional column.
+
+> zips = |:string Zip Name| 02134 Alice 90210 Bob
+> zips.Zip => ["02134" "90210"]
+> codes = |Code| A1 2024-01-02 true 3.50
+> codes |> aggregate count                     => 4
+> codes.Code.3                                 => "3.50"
+> |:string? Note| _ 42 |> aggregate count Note => 1
+
+> partial = |Name   Age|
+             Alice  30
+             Bob
+             Cara   "forty"
+             Dan    22
+> partial |> aggregate count => 2
+> partial |> select Name     => |Name| Alice Dan
+> type-of partial            => :|Name = string Age = int|
+
+> consensus = |Name   Age|
+               Alice  "thirty"
+               Bob    25
+               Cara   40
+> consensus |> aggregate count => 2
+> consensus |> select Name     => |Name| Bob Cara
+> type-of consensus            => :|Name = string Age = int|
+
+> mixed-consensus = |Item  Price|
+                     A     "oops"
+                     B     10
+                     C     12.50
+> mixed-consensus |> aggregate count     => 2
+> type-of mixed-consensus                => :|Item = string Price = decimal|
+> mixed-consensus |> aggregate sum Price => 22.50
+
+> example
+  > outside = |A B|
+               1 2
+
+               3 4
+  =>
+  warning these lines look like rows of the table above but sit outside it: indent them under its header to make them rows
+  > outside = |A B|
+               1 2
+               3 4
+
+## Keys and owners
+
+> kids = |@key Id  Child  Age|
+          a1       Ada    4
+          b2       Bob    3
+> kids |> filter Id == "b2" |> select Child              => |Child| Bob
+> type-of kids                                           => :|Id = string Child = string Age = int|
+> type-of (table.insert kids [{Child = "Cara" Age = 5}]) => :(task void)
+
+> example
+  > |@key Id Child|
+     1 Ada
+     2 Bob
+     1 Cy
+  =>
+  > |@key Id Child|
+     1 Ada
+     2 Bob
+     1 Cy
+  warning duplicate key: another row has the same value in the key column
+  warning duplicate key: another row has the same value in the key column
+  Id Child
+   1 Ada
+   2 Bob
+   1 Cy
+
+> k = table.new-key
+> length (string.chars k)                                           => 8
+> string.contains "abcdefghijklmnopqrstuvwxyz" (string.slice k 0 1) => true
+
+> posts = |@key Id  Title  @owner Author|
+           p1       Hello  ada@example.com
+           p2       Again  bob@example.com
+> posts |> filter Author == bob@example.com |> select Title => |Title| Again
+> type-of posts                                             => :|Id = string Title = string Author = email|
+> empty-owned = |@owner Author Title|
+> type-of empty-owned          => :|Author = email Title = string|
+> |@owner Author| "not-an-email" => error type_mismatch
+> |@owner :int Author|           => error type_mismatch
+> |@bad Id| 1                    => error invalid_column_attribute
+
+> example
+  > |@owner A @owner B|
+     a@x.y b@x.y
+  =>
+  > |@owner A @owner B|
+     a@x.y b@x.y
+  warning a second owner column: a table has one owner column, so this one is ignored
+  A     B
+  a@x.y b@x.y
+
+## Concatenation and columns
+
+`concat` appends same-schema tables by matching column names (keeping the left table's order); `list.concat` joins a list of same-typed tables.
+
+> north = |Name Age| Alice 30
+> south = |Name Age| Bob 25
+> concat north south          => |Name Age| Alice 30 Bob 25
+> length (concat north south) => 2
+> swapped = |Age Name| 40 Cara
+> concat north swapped                                 => |Name Age| Alice 30 Cara 40
+> concat north south |> filter Age > 26 |> select Name => |Name| Alice
+> concat north south |> sort Age |> map Name           => ["Bob" "Alice"]
+
+> concat (|Name Age| Alice 30) (|Age Name| 40 Cara) |> map Age  => [30 40]
+> concat (|Name Age| Alice 30) (|Age Name| 40 Cara) |> map Name => ["Alice" "Cara"]
+> concat north (|Name City| X Y)                                => error type_mismatch
+
+> type-of [north south]                                                 => :[|Name = string Age = int|]
+> list.concat [north south swapped]                                     => |Name Age| Alice 30 Bob 25 Cara 40
+> list.concat [north south] |> aggregate count                          => 2
+> type-of (list.concat [north south])                                   => :|Name = string Age = int|
+> list.concat ([north] |> filter false)                                 => |Name Age|
+> type-of [north (|Name City| X Y)]                                     => :[view]
+> list.fold [north south] (fn acc t -> concat acc t) (|Name Age| Zed 1) => |Name Age| Zed 1 Alice 30 Bob 25
+
+> type-of (col [north south]) => :view
+> f = fn :[view] v -> length v
+> f [north south] => 2
+
+> example
+  > concat (parse-table "Name,Age\nAlice,30") (parse-table "Name,City\nBob,Oslo")
+  =>
+  > concat (parse-table "Name,Age\nAlice,30") (parse-table "Name,City\nBob,Oslo")
+  error concat: the tables' columns differ; column `Age` is only in the first
+
+> example
+  > outcome = choice ["Yes" "No"]
+  > plain = |Happened| Yes No
+  > picked = |(:string Happened |> outcome)| Yes
+  > concat plain picked
+  =>
+  > outcome = choice ["Yes" "No"]
+  > plain = |Happened| Yes No
+  > picked = |(:string Happened |> outcome)| Yes
+  > concat plain picked
+  error concat: column `Happened` is formatted differently in the two tables; give both the same format before joining them
+
+A string template produces plain text even when wrapping a single decorated value.
+
+> answer = choice ["Yes" "No"]
+> answered = |(:string Reply |> answer)| Yes
+> concat (|Reply| No) (answered |> select Reply = "\(Reply)") => |Reply| No Yes
+
+> table.columns north   => ["Name" "Age"]
+> table.columns swapped => ["Age" "Name"]
+
+> example
+  > table.columns 0
+  > table.to-csv 8
+  =>
+  > table.columns 0
+  error columns: value is not a table
+  > table.to-csv 8
+  error to-csv: value is not a table
+
+## Records to tables
+
+> plans = table.of [
+    {Plan = "Free" Seats = 1 Price = 0.5 Shared = false Since = 2024-01-15}
+    {Plan = "Team" Seats = 25 Price = 12.5 Shared = true Since = 2024-03-01}]
+> type-of plans                         => :|Plan = string Seats = int Price = decimal Shared = bool Since = date|
+> length plans                          => 2
+> table.columns plans                   => ["Plan" "Seats" "Price" "Shared" "Since"]
+> plans.Price.1                         => 12.5
+> plans |> filter Shared |> select Plan => |Plan| Team
+> show plans                            => "|Plan Seats Price Shared Since| Free 1 0.5 false 2024-01-15 Team 25 12.5 true 2024-03-01"
+
+> mixed = table.of [{Name = "A" Age = 1} {Age = 2 Name = "B"}]
+> table.columns mixed => ["Name" "Age"]
+> mixed.Age.1         => 2
+
+> seats = 4
+> computed = table.of [{Name = "x" Twice = (seats * 2)}]
+> computed.Twice.0 => 8
+
+> table.of []                  => error type_mismatch
+> table.of [1 2]               => error type_mismatch
+> table.of [{a = 1}] [{a = 2}] => error arity_mismatch

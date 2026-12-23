@@ -1,0 +1,75 @@
+# Diagnostics
+
+## Type, name, and effect errors
+
+> 1.5 + true => error type_mismatch
+> not 1      => error expected_bool_operand
+> true + 1   => error expected_numeric_operands
+> :bool 1    => error invalid_cast
+> nope       => error unknown_name
+> :nosuch 1  => error unknown_type
+> :3 1       => error not_a_type
+> _                     => error misplaced_underscore
+> |A B| 1 2 |> select => error select_needs_column
+> |A B| 1 2 |> sort   => error sort_needs_column
+
+> type-of (fn -> !host {op = "x" payload = ""}) => :(fn -> string !host)
+> 1 + !args                                     => error expected_numeric_operands
+> !list-files "."                               => error internal_effect
+> !mystery 1                                    => error polymorphic_value_unsupported
+
+> example
+  > loop = loop
+  > loop
+  =>
+  > loop = loop
+  error cyclic binding 'loop'
+  note: defined here
+  > loop
+
+> example
+  > dup = 1
+  > dup = 2
+  > dup
+  =>
+  > dup = 1
+  > dup = 2
+  error duplicate definition 'dup'
+  note: first defined here
+  > dup
+  1
+
+## Errors absorb instead of cascading
+
+A failed subexpression or definition reports once without cascading diagnostics to enclosing expressions or referencing cells.
+
+> 1 + "a" + 2 + 3       => error expected_numeric_operands
+> [(1 + "a") 2]         => error expected_numeric_operands
+> {a = (1 + "a") b = 2} => error expected_numeric_operands
+
+> example
+  > broken = {a = 1 + "a" b = 2}
+  > broken.b + 1
+  =>
+  > broken = {a = 1 + "a" b = 2}
+  error expected numeric operands: :string
+  > broken.b + 1
+
+## Parse recovery and backend diagnostics
+
+> example
+  > (1 + 2
+  > 3 + 3
+  =>
+  > (1 + 2
+  error expected token: ')'
+  > 3 + 3
+  6
+
+> example
+  > inc = fn :int x -> x + 1
+  > {f = inc}
+  =>
+  > inc = fn :int x -> x + 1
+  > {f = inc}
+  error a field's type has no runtime storage form yet
